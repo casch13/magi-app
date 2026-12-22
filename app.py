@@ -295,7 +295,7 @@ with st.sidebar:
     st.caption("Historial sincronizado")
 
     for cid, datos in list(st.session_state.chats.items())[::-1]:
-        col_chat, col_del = st.columns([5, 1])
+        col_chat, col_del = st.columns([7, 2], gap="small", vertical_alignment="center")
         es_actual = (cid == st.session_state.chat_actual)
         fecha_tag = datos.get("fecha", "")
         etiqueta = f"💬 {datos['titulo']}"
@@ -311,7 +311,12 @@ with st.sidebar:
                 st.rerun()
         with col_del:
             if len(st.session_state.chats) > 1:
-                if st.button("🗑️", key=f"del_{cid}", help="Eliminar chat"):
+                if st.button(
+                    ":material/delete:",
+                    key=f"del_{cid}",
+                    help="Eliminar chat",
+                    use_container_width=True
+                ):
                     del st.session_state.chats[cid]
                     chats_sync, err_save = guardar_historial_github(
                         usuario, st.session_state.chats, id_eliminado=cid
@@ -332,6 +337,18 @@ with st.sidebar:
                     if err_save:
                         st.toast(err_save, icon="⚠️")
                     st.rerun()
+
+    st.markdown(
+        """
+        <style>
+        div[class*="st-key-del_"] button {
+            padding-left: 0.25rem !important;
+            padding-right: 0.25rem !important;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True
+    )
 
 # 3. Perfiles de razonamiento con formato estrictamente unificado
 REGLA_FORMATO = (
