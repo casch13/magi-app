@@ -1,7 +1,9 @@
 import base64
+import csv
 import hashlib
 import hmac
 import html
+import io
 import json
 import random
 import re
@@ -29,6 +31,8 @@ except Exception:
 st.set_page_config(page_title="MAGI", page_icon="⚖️", layout="wide")
 
 REPO_HISTORIAL = "casch13/magi-historial"
+ARCHIVO_USO = "uso_sistema.json"
+DIAS_SESION_DEFAULT = 7
 
 # Límites de ejecución y salida (prioriza 3/3 sin bloqueos largos)
 TIMEOUT_INTENTO = 15.0
@@ -51,9 +55,98 @@ UA_NAVEGADOR = (
 )
 UA_WIKIPEDIA = "MAGI-DeliberationApp/1.0 (https://github.com/casch13/magi-app)"
 
+def ahora_local():
+    return datetime.now(TZ_LOCAL) if TZ_LOCAL else datetime.now()
+
 def hora_actual():
-    ahora = datetime.now(TZ_LOCAL) if TZ_LOCAL else datetime.now()
-    return ahora.strftime("%d/%m %H:%M")
+    return ahora_local().strftime("%d/%m %H:%M")
+
+def fecha_iso_actual():
+    return ahora_local().strftime("%Y-%m-%d")
+
+# --- Autenticación, roles y sesión persistente (sin librerías externas) ---
+def obtener_usuarios_secrets():
+    if "USUARIOS" not in st.secrets:
+        return {}
+    return {str(k).strip().lower(): str(v) for k, v in st.secrets["USUARIOS"].items()}
+
+def obtener_admins():
+    if "ADMINS" in st.secrets:
+        raw = st.secrets["ADMINS"]
+        if isinstance(raw, str):
+            return {x.strip().lower() for x in raw.split(",") if x.strip()}
+        return {str(x).strip().lower() for x in raw if str(x).strip()}
+    return {"admin"}
+
+def obtener_dias_sesion():
+    try:
+        return max(1, int(st.secrets.get("SESSION_DAYS", DIAS_SESION_DEFAULT)))
+    except Exception:
+        return DIAS_SESION_DEFAULT
+
+def _clave_sesion():
+    if "SESSION_SECRET" in st.secrets and str(st.secrets["SESSION_SECRET"]).strip():
+        return str(st.secrets["SESSION_SECRET"]).encode("utf-8")
+    base = str(st.secrets.get("GITHUB_HISTORIAL_TOKEN", "")) + ":magi-session-v1"
+    return hashlib.sha256(base.encode("utf-8")).digest()
+
+def _huella_password(usuario, guardada):
+    return hashlib.sha256(f"{usuario}:{guardada}".encode("utf-8")).hexdigest()[:12]
+
+def crear_token_sesion(usuario, password_guardada):
+    dias = obtener_dias_sesion()
+    payload = {
+        "u": usuario,
+        "exp": int(time.time()) + (dias * 86400),
+        "p": _huella_password(usuario, str(password_guardada))
+    }
+    raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    payload_b64 = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    sig = hmac.new(_clave_sesion(), payload_b64.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"{payload_b64}.{sig}"
+
+def validar_token_sesion(token, usuarios_validos):
+    if not token or "." not in token:
+        return None
+    try:
+        payload_b64, sig = token.rsplit(".", 1)
+        esperada = hmac.new(_clave_sesion(), payload_b64.encode("ascii"), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(sig, esperada):
+            return None
+        pad = "=" * (-len(payload_b64) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(payload_b64 + pad).decode("utf-8"))
+        usuario_tok = str(payload.get("u", "")).lower()
+        exp = int(payload.get("exp", 0))
+        if time.time() > exp or usuario_tok not in usuarios_validos:
+            return None
+        huella_esperada = _huella_password(usuario_tok, str(usuarios_validos[usuario_tok]))
+        if not hmac.compare_digest(str(payload.get("p", "")), huella_esperada):
+            return None
+        return usuario_tok
+    except Exception:
+        return None
+
+def _obtener_param(clave):
+    try:
+        val = st.query_params.get(clave)
+        if isinstance(val, list):
+            return val[0] if val else None
+        return val
+    except Exception:
+        return None
+
+def _guardar_param(clave, valor):
+    try:
+        st.query_params[clave] = valor
+    except Exception:
+        pass
+
+def _borrar_param(clave):
+    try:
+        if clave in st.query_params:
+            del st.query_params[clave]
+    except Exception:
+        pass
 
 def verificar_password(ingresada, guardada):
     """Acepta texto plano (compatibilidad actual) o hash con prefijo 'sha256:'."""
@@ -473,7 +566,7 @@ def buscar_web_independiente(pregunta, historial=None, forzar_web=False):
         "omitida": False
     }
 
-# --- Funciones de sincronización con GitHub (Historial en la nube) ---
+# --- Funciones de sincronización con GitHub (Historial y telemetría) ---
 def _headers_github():
     return {
         "Authorization": f"Bearer {st.secrets['GITHUB_HISTORIAL_TOKEN']}",
@@ -481,23 +574,56 @@ def _headers_github():
         "X-GitHub-Api-Version": "2022-11-28"
     }
 
-def cargar_historial_github(usuario):
-    url = f"https://api.github.com/repos/{REPO_HISTORIAL}/contents/historial_{usuario}.json"
+def _leer_json_github(nombre_archivo):
+    url = f"https://api.github.com/repos/{REPO_HISTORIAL}/contents/{nombre_archivo}"
     headers = {**_headers_github(), "Cache-Control": "no-cache"}
     try:
-        r = httpx.get(url, headers=headers, timeout=10.0)
-        if r.status_code == 200:
-            contenido_b64 = r.json().get("content", "")
-            datos = json.loads(base64.b64decode(contenido_b64).decode("utf-8"))
-            if isinstance(datos, dict) and datos:
-                return datos, None
-        elif r.status_code == 404:
-            return {}, None
+        r = httpx.get(url, headers=headers, params={"_ts": int(time.time() * 1000)}, timeout=10.0)
+        if r.status_code == 404:
+            return {}, None, None
+        if r.status_code != 200:
+            return {}, None, f"Error al leer {nombre_archivo} (HTTP {r.status_code})"
+        data = r.json()
+        sha = data.get("sha")
+        contenido_b64 = data.get("content", "")
+        if contenido_b64:
+            texto = base64.b64decode(contenido_b64).decode("utf-8")
+        elif data.get("download_url"):
+            r_dl = httpx.get(data["download_url"], headers=headers, timeout=15.0)
+            texto = r_dl.text if r_dl.status_code == 200 else "{}"
         else:
-            return {}, f"Error al leer historial (HTTP {r.status_code})"
+            texto = "{}"
+        datos = json.loads(texto)
+        if isinstance(datos, dict):
+            return datos, sha, None
+        return {}, sha, None
     except Exception as e:
-        return {}, f"Error de conexión al leer historial: {e}"
-    return {}, None
+        return {}, None, f"Error de conexión al leer {nombre_archivo}: {e}"
+
+def cargar_historial_github(usuario):
+    datos, _, err = _leer_json_github(f"historial_{usuario}.json")
+    return (datos if isinstance(datos, dict) else {}), err
+
+def listar_usuarios_con_historial_github():
+    url = f"https://api.github.com/repos/{REPO_HISTORIAL}/contents"
+    headers = {**_headers_github(), "Cache-Control": "no-cache"}
+    try:
+        r = httpx.get(url, headers=headers, params={"_ts": int(time.time() * 1000)}, timeout=10.0)
+        if r.status_code != 200:
+            return [], f"Error al listar archivos del repositorio (HTTP {r.status_code})"
+        items = r.json()
+        if not isinstance(items, list):
+            return [], "Respuesta inesperada de GitHub al listar historiales."
+        usuarios = []
+        for it in items:
+            nombre = it.get("name", "")
+            if it.get("type") == "file" and nombre.startswith("historial_") and nombre.endswith(".json"):
+                u = nombre[len("historial_"):-len(".json")]
+                if u:
+                    usuarios.append(u)
+        return sorted(set(usuarios)), None
+    except Exception as e:
+        return [], f"Error de conexión al listar historiales: {e}"
 
 def fusionar_chats(remoto, local, id_eliminado=None, id_editado=None):
     fusion = {}
@@ -521,23 +647,14 @@ def fusionar_chats(remoto, local, id_eliminado=None, id_editado=None):
     return fusion
 
 def guardar_historial_github(usuario, chats, id_eliminado=None, id_editado=None):
-    url = f"https://api.github.com/repos/{REPO_HISTORIAL}/contents/historial_{usuario}.json"
+    nombre_archivo = f"historial_{usuario}.json"
+    url = f"https://api.github.com/repos/{REPO_HISTORIAL}/contents/{nombre_archivo}"
     headers = {**_headers_github(), "Cache-Control": "no-cache"}
     for intento in range(3):
         try:
-            sha = None
-            remoto = {}
-            r_get = httpx.get(url, headers=headers, timeout=10.0)
-            if r_get.status_code == 200:
-                data_get = r_get.json()
-                sha = data_get.get("sha")
-                try:
-                    contenido_rem = base64.b64decode(data_get.get("content", "")).decode("utf-8")
-                    remoto = json.loads(contenido_rem)
-                except Exception:
-                    remoto = {}
-            elif r_get.status_code != 404:
-                return chats, f"Error al verificar historial antes de guardar (HTTP {r_get.status_code})"
+            remoto, sha, err_get = _leer_json_github(nombre_archivo)
+            if err_get and sha is None and "HTTP" in err_get:
+                return chats, err_get
 
             chats_merged = fusionar_chats(
                 remoto, chats, id_eliminado=id_eliminado, id_editado=id_editado
@@ -565,6 +682,121 @@ def guardar_historial_github(usuario, chats, id_eliminado=None, id_editado=None)
             time.sleep(0.5)
     return chats, "Conflicto persistente al guardar historial (HTTP 409)"
 
+def _registro_uso_vacio():
+    return {
+        "total_logins": 0,
+        "ultimo_login": "",
+        "ultimo_login_ts": 0,
+        "ultima_actividad": "",
+        "ultima_actividad_ts": 0,
+        "consultas": 0,
+        "consenso_3_3": 0,
+        "consultas_web": 0,
+        "fuentes_web_total": 0,
+        "modo_conciso": 0,
+        "modo_detallado": 0,
+        "reauditorias": 0,
+        "reintentos": 0,
+        "chats_eliminados": 0,
+        "nodos": {},
+        "modelos": {},
+        "por_dia": {}
+    }
+
+def _aplicar_evento_uso(uso_global, usuario, evento):
+    if not isinstance(uso_global, dict):
+        uso_global = {}
+    mapa_u = uso_global.setdefault("usuarios", {})
+    rec = mapa_u.setdefault(usuario, _registro_uso_vacio())
+    for k, v in _registro_uso_vacio().items():
+        rec.setdefault(k, v if not isinstance(v, dict) else {})
+
+    ahora_ts = time.time()
+    ahora_txt = hora_actual()
+    dia_iso = fecha_iso_actual()
+    tipo = evento.get("tipo")
+
+    if tipo == "login":
+        rec["total_logins"] += 1
+        rec["ultimo_login"] = ahora_txt
+        rec["ultimo_login_ts"] = ahora_ts
+        if ahora_ts >= rec.get("ultima_actividad_ts", 0):
+            rec["ultima_actividad"] = ahora_txt
+            rec["ultima_actividad_ts"] = ahora_ts
+    elif tipo == "consulta":
+        rec["consultas"] += 1
+        rec["ultima_actividad"] = ahora_txt
+        rec["ultima_actividad_ts"] = ahora_ts
+        if evento.get("consenso_3_3"):
+            rec["consenso_3_3"] += 1
+        if evento.get("web_activa"):
+            rec["consultas_web"] += 1
+            rec["fuentes_web_total"] += int(evento.get("fuentes_web", 0))
+        if evento.get("modo") == "Detallado":
+            rec["modo_detallado"] += 1
+        else:
+            rec["modo_conciso"] += 1
+        rec["por_dia"][dia_iso] = int(rec["por_dia"].get(dia_iso, 0)) + 1
+        for nom, info_n in (evento.get("nodos") or {}).items():
+            nd = rec["nodos"].setdefault(nom, {"ok": 0, "total": 0, "suma_tiempo": 0.0})
+            nd["total"] += 1
+            if info_n.get("ok"):
+                nd["ok"] += 1
+            nd["suma_tiempo"] = round(float(nd["suma_tiempo"]) + float(info_n.get("tiempo", 0.0)), 2)
+            mod_name = str(info_n.get("modelo") or "desconocido")
+            md = rec["modelos"].setdefault(mod_name, {"ok": 0, "error": 0})
+            if info_n.get("ok"):
+                md["ok"] += 1
+            else:
+                md["error"] += 1
+    elif tipo == "reauditoria":
+        rec["reauditorias"] += 1
+        rec["ultima_actividad"] = ahora_txt
+        rec["ultima_actividad_ts"] = ahora_ts
+        if evento.get("fuentes_web", 0):
+            rec["fuentes_web_total"] += int(evento.get("fuentes_web", 0))
+    elif tipo == "reintento":
+        rec["reintentos"] += 1
+        rec["ultima_actividad"] = ahora_txt
+        rec["ultima_actividad_ts"] = ahora_ts
+    elif tipo == "chat_eliminado":
+        rec["chats_eliminados"] += 1
+        rec["ultima_actividad"] = ahora_txt
+        rec["ultima_actividad_ts"] = ahora_ts
+
+    return uso_global
+
+def registrar_evento_uso(usuario, evento):
+    """Registra métricas de uso globales en uso_sistema.json con reintento ante HTTP 409."""
+    url = f"https://api.github.com/repos/{REPO_HISTORIAL}/contents/{ARCHIVO_USO}"
+    headers = {**_headers_github(), "Cache-Control": "no-cache"}
+    for intento in range(3):
+        try:
+            actual, sha, err_get = _leer_json_github(ARCHIVO_USO)
+            if err_get and sha is None and "HTTP" in err_get:
+                return err_get
+            actualizado = _aplicar_evento_uso(actual, usuario, evento)
+            contenido_str = json.dumps(actualizado, ensure_ascii=False, indent=2)
+            contenido_b64 = base64.b64encode(contenido_str.encode("utf-8")).decode("utf-8")
+            payload = {
+                "message": f"Uso {usuario}: {evento.get('tipo', 'evento')} ({hora_actual()})",
+                "content": contenido_b64
+            }
+            if sha:
+                payload["sha"] = sha
+            r_put = httpx.put(url, headers=headers, json=payload, timeout=12.0)
+            if r_put.status_code in (200, 201):
+                return None
+            if r_put.status_code == 409:
+                time.sleep(0.4)
+                continue
+            return f"No se pudo actualizar {ARCHIVO_USO} (HTTP {r_put.status_code})"
+        except Exception as e:
+            if intento == 2:
+                return f"Error al registrar uso: {e}"
+            time.sleep(0.4)
+    return "Conflicto persistente al registrar uso"
+
 def inicializar_chats_usuario(usuario):
     chats, err = cargar_historial_github(usuario)
     if err:
@@ -582,9 +814,421 @@ def inicializar_chats_usuario(usuario):
     st.session_state.chats = chats
     st.session_state.chat_actual = list(chats.keys())[-1]
 
-# 1. Control de acceso con Usuario y Contraseña (funciona con Enter o botón)
+# --- Panel de administración (datos de uso de todos los usuarios) ---
+def _fecha_a_dia_clave(turno, chat_datos):
+    if turno.get("fecha_iso"):
+        return str(turno["fecha_iso"])
+    ts = chat_datos.get("actualizado_ts")
+    if ts:
+        try:
+            dt = datetime.fromtimestamp(float(ts), TZ_LOCAL) if TZ_LOCAL else datetime.fromtimestamp(float(ts))
+            return dt.strftime("%Y-%m-%d")
+        except Exception:
+            pass
+    fecha_txt = str(turno.get("fecha") or chat_datos.get("fecha") or "")
+    if re.match(r"^\d{2}/\d{2}", fecha_txt):
+        return f"??-{fecha_txt[3:5]}-{fecha_txt[0:2]}"
+    return "Sin fecha"
+
+def _cargar_datos_admin(usuarios_validos):
+    uso_global, _, err_uso = _leer_json_github(ARCHIVO_USO)
+    usuarios_repo, err_list = listar_usuarios_con_historial_github()
+    errores = [e for e in (err_uso, err_list) if e]
+
+    uso_usuarios = (uso_global or {}).get("usuarios") or {}
+    todos_usuarios = sorted(
+        set(usuarios_validos.keys()) | set(usuarios_repo) | set(uso_usuarios.keys())
+    )
+
+    historiales = {}
+    for u in usuarios_repo:
+        hist_u, err_u = cargar_historial_github(u)
+        if err_u:
+            errores.append(f"{u}: {err_u}")
+        historiales[u] = hist_u if isinstance(hist_u, dict) else {}
+
+    return {
+        "todos_usuarios": todos_usuarios,
+        "historiales": historiales,
+        "uso_usuarios": uso_usuarios,
+        "errores": errores,
+        "cargado_en": hora_actual()
+    }
+
+def _calcular_estadisticas_admin(datos_admin, usuarios_validos, admins):
+    filas = []
+    por_dia_global = {}
+    modelos_global = {}
+    nodos_global = {
+        "MELCHIOR": {"ok": 0, "total": 0, "suma_tiempo": 0.0},
+        "BALTHASAR": {"ok": 0, "total": 0, "suma_tiempo": 0.0},
+        "CASPER": {"ok": 0, "total": 0, "suma_tiempo": 0.0}
+    }
+
+    for u in datos_admin["todos_usuarios"]:
+        chats_u = datos_admin["historiales"].get(u) or {}
+        tel = datos_admin["uso_usuarios"].get(u) or {}
+
+        hist_chats = len(chats_u)
+        hist_consultas = 0
+        hist_3_3 = 0
+        hist_web = 0
+        hist_fuentes = 0
+        hist_conciso = 0
+        hist_detallado = 0
+        hist_nodos = {
+            "MELCHIOR": {"ok": 0, "total": 0, "suma_tiempo": 0.0},
+            "BALTHASAR": {"ok": 0, "total": 0, "suma_tiempo": 0.0},
+            "CASPER": {"ok": 0, "total": 0, "suma_tiempo": 0.0}
+        }
+        hist_modelos = {}
+        hist_dias = {}
+        ultima_fecha_hist = ""
+        ultimo_ts_hist = 0.0
+
+        for cid, cdatos in chats_u.items():
+            if not isinstance(cdatos, dict):
+                continue
+            ts_c = float(cdatos.get("actualizado_ts") or 0.0)
+            f_c = str(cdatos.get("fecha") or "")
+            if ts_c >= ultimo_ts_hist and (ts_c > 0 or f_c):
+                ultimo_ts_hist = ts_c
+                ultima_fecha_hist = f_c
+            for t in (cdatos.get("mensajes") or []):
+                if not isinstance(t, dict):
+                    continue
+                hist_consultas += 1
+                if t.get("fecha") and ts_c >= ultimo_ts_hist:
+                    ultima_fecha_hist = str(t["fecha"])
+                if t.get("web_activa") is True or (t.get("fuentes") or []):
+                    hist_web += 1
+                    hist_fuentes += len(t.get("fuentes") or [])
+                if t.get("modo") == "Detallado":
+                    hist_detallado += 1
+                elif t.get("modo") == "Conciso":
+                    hist_conciso += 1
+
+                dia_k = _fecha_a_dia_clave(t, cdatos)
+                hist_dias[dia_k] = hist_dias.get(dia_k, 0) + 1
+
+                todos_ok = True
+                for nom_lower, nom_may in (("melchior", "MELCHIOR"), ("balthasar", "BALTHASAR"), ("casper", "CASPER")):
+                    info_n = t.get(nom_lower)
+                    if not isinstance(info_n, dict):
+                        todos_ok = False
+                        continue
+                    ok_n = bool(info_n.get("ok"))
+                    if not ok_n:
+                        todos_ok = False
+                    tiempo_n = float(info_n.get("tiempo") or 0.0)
+                    hist_nodos[nom_may]["total"] += 1
+                    if ok_n:
+                        hist_nodos[nom_may]["ok"] += 1
+                    hist_nodos[nom_may]["suma_tiempo"] += tiempo_n
+
+                    mod_n = str(info_n.get("modelo") or "desconocido")
+                    hm = hist_modelos.setdefault(mod_n, {"ok": 0, "error": 0})
+                    if ok_n:
+                        hm["ok"] += 1
+                    else:
+                        hm["error"] += 1
+                if todos_ok:
+                    hist_3_3 += 1
+
+        # Combina telemetría persistente (incluye borrados/logins) con historial guardado
+        tel_consultas = int(tel.get("consultas") or 0)
+        usar_tel_consultas = tel_consultas >= hist_consultas and tel_consultas > 0
+
+        consultas_tot = tel_consultas if usar_tel_consultas else hist_consultas
+        consenso_3_3_tot = int(tel.get("consenso_3_3") or 0) if usar_tel_consultas else hist_3_3
+        web_tot = int(tel.get("consultas_web") or 0) if usar_tel_consultas else hist_web
+        fuentes_tot = max(int(tel.get("fuentes_web_total") or 0), hist_fuentes) if usar_tel_consultas else hist_fuentes
+
+        tel_nodos = tel.get("nodos") or {}
+        nodos_u = {}
+        for nom in ("MELCHIOR", "BALTHASAR", "CASPER"):
+            tn = tel_nodos.get(nom) or {}
+            hn = hist_nodos[nom]
+            base_n = tn if int(tn.get("total") or 0) >= hn["total"] else hn
+            nodos_u[nom] = {
+                "ok": int(base_n.get("ok") or 0),
+                "total": int(base_n.get("total") or 0),
+                "suma_tiempo": float(base_n.get("suma_tiempo") or 0.0)
+            }
+            nodos_global[nom]["ok"] += nodos_u[nom]["ok"]
+            nodos_global[nom]["total"] += nodos_u[nom]["total"]
+            nodos_global[nom]["suma_tiempo"] += nodos_u[nom]["suma_tiempo"]
+
+        tel_modelos = tel.get("modelos") or {}
+        modelos_u = tel_modelos if (sum(int(v.get("ok", 0)) + int(v.get("error", 0)) for v in tel_modelos.values()) >= sum(v["ok"] + v["error"] for v in hist_modelos.values())) else hist_modelos
+        for mod_k, mod_v in modelos_u.items():
+            mg = modelos_global.setdefault(mod_k, {"ok": 0, "error": 0})
+            mg["ok"] += int(mod_v.get("ok") or 0)
+            mg["error"] += int(mod_v.get("error") or 0)
+
+        tel_dias = tel.get("por_dia") or {}
+        dias_u = tel_dias if sum(int(v) for v in tel_dias.values()) >= sum(hist_dias.values()) else hist_dias
+        for dk, dv in dias_u.items():
+            por_dia_global[dk] = por_dia_global.get(dk, 0) + int(dv)
+
+        ts_tel = float(tel.get("ultima_actividad_ts") or 0.0)
+        if ts_tel >= ultimo_ts_hist and tel.get("ultima_actividad"):
+            ultima_act = str(tel["ultima_actividad"])
+        else:
+            ultima_act = ultima_fecha_hist or str(tel.get("ultimo_login") or "—")
+
+        suma_t_u = sum(nodos_u[n]["suma_tiempo"] for n in ("MELCHIOR", "BALTHASAR", "CASPER"))
+        tot_n_u = sum(nodos_u[n]["total"] for n in ("MELCHIOR", "BALTHASAR", "CASPER"))
+
+        filas.append({
+            "Usuario": u,
+            "Estado": "Activo" if u in usuarios_validos else "Sin clave activa",
+            "Rol": "Admin" if u in admins else "Usuario",
+            "Chats": hist_chats,
+            "Consultas": consultas_tot,
+            "Guardadas": hist_consultas,
+            "Logins": int(tel.get("total_logins") or 0),
+            "3/3 %": round((consenso_3_3_tot / consultas_tot) * 100) if consultas_tot else 0,
+            "Web %": round((web_tot / consultas_tot) * 100) if consultas_tot else 0,
+            "Fuentes": fuentes_tot,
+            "MELCHIOR OK%": round((nodos_u["MELCHIOR"]["ok"] / nodos_u["MELCHIOR"]["total"]) * 100) if nodos_u["MELCHIOR"]["total"] else 0,
+            "BALTHASAR OK%": round((nodos_u["BALTHASAR"]["ok"] / nodos_u["BALTHASAR"]["total"]) * 100) if nodos_u["BALTHASAR"]["total"] else 0,
+            "CASPER OK%": round((nodos_u["CASPER"]["ok"] / nodos_u["CASPER"]["total"]) * 100) if nodos_u["CASPER"]["total"] else 0,
+            "Latencia prom. (s)": round(suma_t_u / tot_n_u, 1) if tot_n_u else 0.0,
+            "Re-auditorías": int(tel.get("reauditorias") or 0),
+            "Reintentos": int(tel.get("reintentos") or 0),
+            "Borrados": int(tel.get("chats_eliminados") or 0),
+            "Última actividad": ultima_act,
+            "_consenso_3_3": consenso_3_3_tot,
+            "_web_tot": web_tot
+        })
+
+    return {
+        "filas": filas,
+        "por_dia_global": por_dia_global,
+        "modelos_global": modelos_global,
+        "nodos_global": nodos_global
+    }
+
+def _filas_a_csv(filas):
+    if not filas:
+        return ""
+    cols = [k for k in filas[0].keys() if not k.startswith("_")]
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=cols)
+    writer.writeheader()
+    for f in filas:
+        writer.writerow({c: f.get(c, "") for c in cols})
+    return buf.getvalue()
+
+def mostrar_panel_admin(usuarios_validos, admins):
+    st.title("🛡️ Panel de Administración — MAGI")
+    col_info, col_ref = st.columns([4, 1], vertical_alignment="center")
+    with col_ref:
+        if st.button("🔄 Actualizar datos", use_container_width=True, type="primary"):
+            st.session_state.pop("admin_cache", None)
+            st.rerun()
+
+    if "admin_cache" not in st.session_state:
+        with st.spinner("Consultando datos de uso en GitHub..."):
+            st.session_state.admin_cache = _cargar_datos_admin(usuarios_validos)
+
+    datos_admin = st.session_state.admin_cache
+    with col_info:
+        st.caption(
+            f"Fuente: `{REPO_HISTORIAL}` (`historial_*.json` + `{ARCHIVO_USO}`) • "
+            f"Actualizado: **{datos_admin['cargado_en']}**"
+        )
+
+    for err in datos_admin["errores"]:
+        st.warning(err)
+
+    resumen = _calcular_estadisticas_admin(datos_admin, usuarios_validos, admins)
+    filas = resumen["filas"]
+
+    tot_usuarios = len(filas)
+    tot_chats = sum(f["Chats"] for f in filas)
+    tot_consultas = sum(f["Consultas"] for f in filas)
+    tot_3_3 = sum(f["_consenso_3_3"] for f in filas)
+    tot_web = sum(f["_web_tot"] for f in filas)
+    pct_3_3 = round((tot_3_3 / tot_consultas) * 100) if tot_consultas else 0
+    pct_web = round((tot_web / tot_consultas) * 100) if tot_consultas else 0
+
+    k1, k2, k3, k4, k5 = st.columns(5)
+    k1.metric("Usuarios", tot_usuarios)
+    k2.metric("Chats guardados", tot_chats)
+    k3.metric("Consultas", tot_consultas)
+    k4.metric("Consenso 3/3", f"{pct_3_3}%")
+    k5.metric("Con búsqueda web", f"{pct_web}%")
+
+    st.caption(
+        "Para consultas anteriores a esta actualización, las métricas se calculan desde cada historial guardado; "
+        f"los logins, reintentos, re-auditorías y borrados se acumulan en `{ARCHIVO_USO}`."
+    )
+
+    tab_res, tab_graf, tab_aud = st.tabs([
+        "📊 Resumen por usuario",
+        "📈 Actividad y modelos",
+        "🧾 Auditoría por usuario"
+    ])
+
+    with tab_res:
+        filas_visibles = [{k: v for k, v in f.items() if not k.startswith("_")} for f in filas]
+        if filas_visibles:
+            st.dataframe(filas_visibles, use_container_width=True, hide_index=True)
+            c_csv, c_json = st.columns(2)
+            with c_csv:
+                st.download_button(
+                    "📥 Descargar tabla (.csv)",
+                    data=_filas_a_csv(filas),
+                    file_name=f"MAGI_uso_usuarios_{fecha_iso_actual()}.csv",
+                    mime="text/csv",
+                    use_container_width=True
+                )
+            with c_json:
+                export_json = {
+                    "generado_en": hora_actual(),
+                    "resumen_usuarios": filas_visibles,
+                    "uso_sistema": datos_admin["uso_usuarios"]
+                }
+                st.download_button(
+                    "📥 Descargar reporte (.json)",
+                    data=json.dumps(export_json, ensure_ascii=False, indent=2),
+                    file_name=f"MAGI_uso_reporte_{fecha_iso_actual()}.json",
+                    mime="application/json",
+                    use_container_width=True
+                )
+        else:
+            st.info("Todavía no hay datos de uso registrados.")
+
+    with tab_graf:
+        col_g1, col_g2 = st.columns(2)
+        with col_g1:
+            st.subheader("Consultas por usuario")
+            mapa_cu = {f["Usuario"]: f["Consultas"] for f in filas if f["Consultas"] > 0}
+            if mapa_cu:
+                st.bar_chart(mapa_cu)
+            else:
+                st.caption("Sin consultas registradas aún.")
+
+        with col_g2:
+            st.subheader("Latencia promedio por nodo (s)")
+            mapa_lat = {}
+            for nom in ("MELCHIOR", "BALTHASAR", "CASPER"):
+                ng = resumen["nodos_global"][nom]
+                if ng["total"] > 0:
+                    mapa_lat[nom] = round(ng["suma_tiempo"] / ng["total"], 2)
+            if mapa_lat:
+                st.bar_chart(mapa_lat)
+            else:
+                st.caption("Sin mediciones de tiempo aún.")
+
+        st.subheader("Consultas por día")
+        dias_ord = dict(sorted(resumen["por_dia_global"].items()))
+        if dias_ord:
+            st.bar_chart(dias_ord)
+        else:
+            st.caption("Sin datos diarios aún.")
+
+        st.subheader("Desempeño por modelo")
+        filas_mod = []
+        for mod_k, mv in resumen["modelos_global"].items():
+            total_m = mv["ok"] + mv["error"]
+            filas_mod.append({
+                "Modelo": mod_k,
+                "OK": mv["ok"],
+                "Errores": mv["error"],
+                "Total": total_m,
+                "% OK": round((mv["ok"] / total_m) * 100) if total_m else 0
+            })
+        if filas_mod:
+            filas_mod.sort(key=lambda x: x["Total"], reverse=True)
+            st.dataframe(filas_mod, use_container_width=True, hide_index=True)
+        else:
+            st.caption("Sin métricas por modelo aún.")
+
+    with tab_aud:
+        if not datos_admin["todos_usuarios"]:
+            st.info("No hay usuarios disponibles para auditar.")
+            return
+        u_sel = st.selectbox("Selecciona un usuario:", datos_admin["todos_usuarios"])
+        fila_u = next((f for f in filas if f["Usuario"] == u_sel), None)
+        tel_u = datos_admin["uso_usuarios"].get(u_sel) or {}
+        if fila_u:
+            a1, a2, a3, a4 = st.columns(4)
+            a1.metric("Logins registrados", fila_u["Logins"])
+            a2.metric("Último login", tel_u.get("ultimo_login") or "—")
+            a3.metric("Re-auditorías", fila_u["Re-auditorías"])
+            a4.metric("Chats eliminados", fila_u["Borrados"])
+
+        mostrar_contenido = st.checkbox(
+            "Mostrar texto de preguntas y veredictos (datos sensibles de conversación)",
+            value=False
+        )
+        chats_sel = datos_admin["historiales"].get(u_sel) or {}
+        if not chats_sel:
+            st.info(f"El usuario **{u_sel}** no tiene chats guardados actualmente.")
+            return
+
+        for cid, cdatos in list(chats_sel.items())[::-1]:
+            if not isinstance(cdatos, dict):
+                continue
+            msgs = cdatos.get("mensajes") or []
+            titulo_c = cdatos.get("titulo", "Sin título")
+            fecha_c = cdatos.get("fecha", "")
+            with st.expander(f"💬 {titulo_c} — {fecha_c} ({len(msgs)} turnos)"):
+                filas_t = []
+                for idx_t, t in enumerate(msgs, 1):
+                    if not isinstance(t, dict):
+                        continue
+                    def _etq_n(clave):
+                        n = t.get(clave) or {}
+                        return f"{'✅' if n.get('ok') else '❌'} {n.get('tiempo', '—')}s"
+                    filas_t.append({
+                        "#": idx_t,
+                        "Fecha": t.get("fecha", ""),
+                        "Modo": t.get("modo", "—"),
+                        "MELCHIOR": _etq_n("melchior"),
+                        "BALTHASAR": _etq_n("balthasar"),
+                        "CASPER": _etq_n("casper"),
+                        "Fuentes web": len(t.get("fuentes") or [])
+                    })
+                if filas_t:
+                    st.dataframe(filas_t, use_container_width=True, hide_index=True)
+
+                if mostrar_contenido:
+                    for idx_t, t in enumerate(msgs, 1):
+                        if not isinstance(t, dict):
+                            continue
+                        st.markdown(f"**Turno {idx_t} — Pregunta:** {t.get('pregunta', '')}")
+                        st.markdown(t.get("veredicto", ""))
+                        if idx_t < len(msgs):
+                            st.divider()
+
+# 1. Control de acceso con Usuario y Contraseña + sesión persistente
+usuarios_validos = obtener_usuarios_secrets()
+admins = obtener_admins()
+
 if "usuario_actual" not in st.session_state:
     st.session_state.usuario_actual = None
+
+if not st.session_state.usuario_actual:
+    token_url = _obtener_param("sesion")
+    if token_url:
+        usuario_restaurado = validar_token_sesion(token_url, usuarios_validos)
+        if usuario_restaurado:
+            st.session_state.usuario_actual = usuario_restaurado
+            st.session_state.es_admin = (usuario_restaurado in admins)
+            if _obtener_param("vista") == "admin" and st.session_state.es_admin:
+                st.session_state.vista_actual = "admin"
+            else:
+                st.session_state.vista_actual = "chat"
+            with st.spinner("Restaurando sesión..."):
+                inicializar_chats_usuario(usuario_restaurado)
+        else:
+            _borrar_param("sesion")
+            _borrar_param("vista")
+            st.warning("Tu sesión expiró o dejó de ser válida. Inicia sesión nuevamente.")
 
 if not st.session_state.usuario_actual:
     st.title("⚖️ MAGI")
@@ -594,17 +1238,30 @@ if not st.session_state.usuario_actual:
         password_in = st.text_input("Contraseña:", type="password")
         entrar = st.form_submit_button("Iniciar sesión", type="primary")
         if entrar:
-            usuarios_validos = {k.lower(): str(v) for k, v in st.secrets["USUARIOS"].items()}
             if usuario_in in usuarios_validos and verificar_password(password_in, usuarios_validos[usuario_in]):
                 st.session_state.usuario_actual = usuario_in
+                st.session_state.es_admin = (usuario_in in admins)
+                st.session_state.vista_actual = "chat"
+                token_nuevo = crear_token_sesion(usuario_in, usuarios_validos[usuario_in])
+                _guardar_param("sesion", token_nuevo)
+                _borrar_param("vista")
                 with st.spinner("Cargando historial sincronizado..."):
                     inicializar_chats_usuario(usuario_in)
+                    registrar_evento_uso(usuario_in, {"tipo": "login"})
                 st.rerun()
             else:
                 st.error("Usuario o contraseña incorrectos.")
     st.stop()
 
 usuario = st.session_state.usuario_actual
+es_admin = bool(usuario in admins)
+st.session_state.es_admin = es_admin
+
+if "vista_actual" not in st.session_state:
+    st.session_state.vista_actual = "chat"
+if st.session_state.vista_actual == "admin" and not es_admin:
+    st.session_state.vista_actual = "chat"
+    _borrar_param("vista")
 
 if "chats" not in st.session_state or not st.session_state.chats:
     inicializar_chats_usuario(usuario)
@@ -644,25 +1301,57 @@ def exportar_chat_md(chat):
         lineas.append("---\n")
     return "\n".join(lineas)
 
-# 2. Barra lateral: Usuario, sincronización, controles, métricas e historial
+# 2. Barra lateral: Usuario, navegación admin, sincronización, controles e historial
 with st.sidebar:
     st.title("⚖️ MAGI")
-    st.caption(f"👤 Sesión: **{usuario}**")
+    etq_rol = " (Admin)" if es_admin else ""
+    st.caption(f"👤 Sesión: **{usuario}**{etq_rol}")
+
+    if es_admin:
+        col_v1, col_v2 = st.columns(2)
+        with col_v1:
+            if st.button(
+                "💬 Chat",
+                use_container_width=True,
+                type="primary" if st.session_state.vista_actual == "chat" else "secondary"
+            ):
+                st.session_state.vista_actual = "chat"
+                _borrar_param("vista")
+                st.rerun()
+        with col_v2:
+            if st.button(
+                "🛡️ Admin",
+                use_container_width=True,
+                type="primary" if st.session_state.vista_actual == "admin" else "secondary"
+            ):
+                st.session_state.vista_actual = "admin"
+                st.session_state.pop("admin_cache", None)
+                _guardar_param("vista", "admin")
+                st.rerun()
 
     col_sync, col_out = st.columns(2)
     with col_sync:
         if st.button("🔄 Sincronizar", use_container_width=True, help="Recargar historial desde la nube"):
             inicializar_chats_usuario(usuario)
-            st.toast("Historial sincronizado", icon="✅")
+            st.session_state.pop("admin_cache", None)
+            st.toast("Datos sincronizados", icon="✅")
             st.rerun()
     with col_out:
         if st.button("🚪 Salir", use_container_width=True):
-            for clave in ("usuario_actual", "chats", "chat_actual", "reintentar_texto", "metricas_nodos", "casper_offset"):
+            _borrar_param("sesion")
+            _borrar_param("vista")
+            for clave in (
+                "usuario_actual", "es_admin", "vista_actual", "chats",
+                "chat_actual", "reintentar_texto", "metricas_nodos",
+                "casper_offset", "admin_cache"
+            ):
                 st.session_state.pop(clave, None)
             st.rerun()
 
     if st.button("➕ Nueva conversación", use_container_width=True, type="primary"):
         crear_nuevo_chat()
+        st.session_state.vista_actual = "chat"
+        _borrar_param("vista")
         st.rerun()
 
     st.divider()
@@ -706,7 +1395,7 @@ with st.sidebar:
 
     for cid, datos in list(st.session_state.chats.items())[::-1]:
         col_chat, col_del = st.columns([7, 2], gap="small", vertical_alignment="center")
-        es_actual = (cid == st.session_state.chat_actual)
+        es_actual = (cid == st.session_state.chat_actual and st.session_state.vista_actual == "chat")
         fecha_tag = datos.get("fecha", "")
         etiqueta = f"💬 {datos['titulo']}"
         with col_chat:
@@ -718,6 +1407,8 @@ with st.sidebar:
                 help=f"Creado: {fecha_tag}" if fecha_tag else None
             ):
                 st.session_state.chat_actual = cid
+                st.session_state.vista_actual = "chat"
+                _borrar_param("vista")
                 st.rerun()
         with col_del:
             if len(st.session_state.chats) > 1:
@@ -731,6 +1422,8 @@ with st.sidebar:
                     chats_sync, err_save = guardar_historial_github(
                         usuario, st.session_state.chats, id_eliminado=cid
                     )
+                    registrar_evento_uso(usuario, {"tipo": "chat_eliminado"})
+                    st.session_state.pop("admin_cache", None)
                     if not chats_sync:
                         nuevo_id = str(uuid.uuid4())
                         chats_sync = {
@@ -759,6 +1452,11 @@ with st.sidebar:
         """,
         unsafe_allow_html=True
     )
+
+# Si el usuario admin está viendo el Panel Admin, renderizarlo aquí y detener el chat
+if st.session_state.vista_actual == "admin" and es_admin:
+    mostrar_panel_admin(usuarios_validos, admins)
+    st.stop()
 
 # 3. Instrucción neutra y formato estrictamente unificado para los 3 nodos
 REGLA_FORMATO = (
@@ -1315,6 +2013,11 @@ for idx, turno in enumerate(chat_activo["mensajes"]):
                         chats_sync, err_save = guardar_historial_github(
                             usuario, st.session_state.chats, id_editado=chat_id
                         )
+                        registrar_evento_uso(usuario, {
+                            "tipo": "reauditoria",
+                            "fuentes_web": len(res_n["fuentes"])
+                        })
+                        st.session_state.pop("admin_cache", None)
                         st.session_state.chats = chats_sync
                         if err_save:
                             st.toast(err_save, icon="⚠️")
@@ -1332,6 +2035,8 @@ for idx, turno in enumerate(chat_activo["mensajes"]):
                         chats_sync, err_save = guardar_historial_github(
                             usuario, st.session_state.chats, id_editado=chat_id
                         )
+                        registrar_evento_uso(usuario, {"tipo": "reintento"})
+                        st.session_state.pop("admin_cache", None)
                         st.session_state.chats = chats_sync
                         if err_save:
                             st.toast(err_save, icon="⚠️")
@@ -1383,4 +2088,163 @@ if pregunta:
         resultados = {}
         datos_web = None
         limite_total = time.time() + LIMITE_GLOBAL_NODOS
-        executor = Thread
+        executor = ThreadPoolExecutor(max_workers=4 if usar_web else 3)
+        try:
+            mapa_futuros = {
+                executor.submit(consultar_melchior, groq_key, historial_copia, pregunta, modo_profundidad): ("MELCHIOR", "openai/gpt-oss-120b"),
+                executor.submit(consultar_balthasar, groq_key, openrouter_key, historial_copia, pregunta, modelos_b, modo_profundidad): ("BALTHASAR", modelo_b_principal),
+                executor.submit(consultar_casper, groq_key, openrouter_key, historial_copia, pregunta, modelos_c, modelo_respaldo_groq, modo_profundidad, casper_offset): ("CASPER", modelos_c[0]),
+            }
+            if usar_web:
+                mapa_futuros[executor.submit(buscar_web_independiente, pregunta, historial_copia, False)] = ("WEB", "multi-fuente")
+
+            restante = max(0.1, limite_total - time.time())
+            try:
+                for futuro in as_completed(mapa_futuros, timeout=restante):
+                    nombre, modelo_def = mapa_futuros[futuro]
+                    if nombre == "WEB":
+                        try:
+                            datos_web = futuro.result()
+                            n_f = len(datos_web.get("fuentes") or [])
+                            t_w = datos_web.get("tiempo", 0.0)
+                            if datos_web.get("omitida"):
+                                estados["WEB"] = "⏭️ omitida"
+                            elif n_f > 0:
+                                estados["WEB"] = f"🌐 {n_f} fuentes ({t_w}s)"
+                            else:
+                                estados["WEB"] = f"⚠️ 0 fuentes ({t_w}s)"
+                        except Exception as e:
+                            datos_web = {
+                                "fuentes": [],
+                                "consulta": pregunta[:120],
+                                "motores_ok": [],
+                                "motores_error": [f"Web: {_extraer_error_corto(e)}"],
+                                "tiempo": 0.0,
+                                "omitida": False
+                            }
+                            estados["WEB"] = "⚠️ error"
+                        estado_box.info(" • ".join(f"**{k}**: {v}" for k, v in estados.items()))
+                        continue
+
+                    try:
+                        res = futuro.result()
+                    except Exception as e:
+                        res = {
+                            "texto": f"[ERROR EN {nombre}: {_extraer_error_corto(e)}]",
+                            "ok": False,
+                            "tiempo": round(max(0.0, LIMITE_GLOBAL_NODOS - max(0.0, limite_total - time.time())), 1),
+                            "modelo": modelo_def,
+                            "error_resumen": _extraer_error_corto(e),
+                            "detalle_intentos": []
+                        }
+                    resultados[nombre] = res
+                    estados[nombre] = f"{'✅' if res['ok'] else '❌'} {res['tiempo']}s"
+                    estado_box.info(" • ".join(f"**{k}**: {v}" for k, v in estados.items()))
+            except FuturesTimeout:
+                pass
+
+            for _, (nombre, modelo_def) in mapa_futuros.items():
+                if nombre == "WEB":
+                    if datos_web is None:
+                        datos_web = {
+                            "fuentes": [],
+                            "consulta": pregunta[:120],
+                            "motores_ok": [],
+                            "motores_error": ["Tiempo límite global excedido en búsqueda web"],
+                            "tiempo": round(TIMEOUT_BUSQUEDA_WEB, 1),
+                            "omitida": False
+                        }
+                        estados["WEB"] = "⏱️ límite"
+                    continue
+                if nombre not in resultados:
+                    resultados[nombre] = {
+                        "texto": f"[ERROR EN {nombre}: Tiempo límite global de {int(LIMITE_GLOBAL_NODOS)}s excedido]",
+                        "ok": False,
+                        "tiempo": round(LIMITE_GLOBAL_NODOS, 1),
+                        "modelo": modelo_def,
+                        "error_resumen": f"Tiempo límite global de {int(LIMITE_GLOBAL_NODOS)}s excedido",
+                        "detalle_intentos": []
+                    }
+                    estados[nombre] = f"⏱️ {int(LIMITE_GLOBAL_NODOS)}s"
+            estado_box.info(" • ".join(f"**{k}**: {v}" for k, v in estados.items()))
+        finally:
+            executor.shutdown(wait=False, cancel_futures=True)
+
+        r_melchior = resultados["MELCHIOR"]
+        r_balthasar = resultados["BALTHASAR"]
+        r_casper = resultados["CASPER"]
+
+        if not r_casper["ok"] or "respaldo Groq" in r_casper.get("modelo", ""):
+            st.session_state.casper_offset = casper_offset + 1
+
+        for nombre, res in (("MELCHIOR", r_melchior), ("BALTHASAR", r_balthasar), ("CASPER", r_casper)):
+            registrar_metrica(nombre, res["ok"], res["tiempo"])
+
+        with st.spinner("NAOKO está auditando a ciegas con fuentes independientes..."):
+            try:
+                res_n = arbitrar_naoko(
+                    pregunta, r_melchior, r_balthasar, r_casper,
+                    modo_profundidad, historial=historial_copia, datos_web=datos_web
+                )
+                veredicto_txt = res_n["texto"]
+                fuentes = res_n["fuentes"]
+                consultas_web = res_n["consultas_web"]
+                motores_web_ok = res_n["motores_web_ok"]
+                motores_web_error = res_n["motores_web_error"]
+                mapa_ciego = res_n["mapa_ciego"]
+                web_activa = res_n["web_activa"]
+                web_desactivada = res_n["web_desactivada"]
+                error_web = res_n.get("error_web", "")
+            except Exception as e:
+                veredicto_txt = f"❌ **Error en NAOKO (Gemini):** {e}"
+                fuentes = (datos_web or {}).get("fuentes") or []
+                consultas_web = [(datos_web or {}).get("consulta")] if (datos_web or {}).get("consulta") else []
+                motores_web_ok = (datos_web or {}).get("motores_ok") or []
+                motores_web_error = (datos_web or {}).get("motores_error") or []
+                mapa_ciego = {}
+                web_activa = bool(usar_web)
+                web_desactivada = not usar_web
+                error_web = _extraer_error_corto(e)
+
+        nuevo_turno = {
+            "fecha": hora_actual(),
+            "fecha_iso": fecha_iso_actual(),
+            "pregunta": pregunta,
+            "veredicto": veredicto_txt,
+            "modo": modo_profundidad,
+            "fuentes": fuentes,
+            "consultas_web": consultas_web,
+            "motores_web_ok": motores_web_ok,
+            "motores_web_error": motores_web_error,
+            "mapa_ciego": mapa_ciego,
+            "web_activa": web_activa,
+            "web_desactivada": web_desactivada,
+            "error_web": error_web,
+            "melchior": r_melchior,
+            "balthasar": r_balthasar,
+            "casper": r_casper
+        }
+        chat_activo["mensajes"].append(nuevo_turno)
+        chat_activo["actualizado_ts"] = time.time()
+
+        chats_sync, err_save = guardar_historial_github(
+            usuario, st.session_state.chats, id_editado=chat_id
+        )
+        registrar_evento_uso(usuario, {
+            "tipo": "consulta",
+            "modo": modo_profundidad,
+            "consenso_3_3": bool(r_melchior["ok"] and r_balthasar["ok"] and r_casper["ok"]),
+            "web_activa": bool(web_activa),
+            "fuentes_web": len(fuentes),
+            "nodos": {
+                "MELCHIOR": {"ok": r_melchior["ok"], "tiempo": r_melchior["tiempo"], "modelo": r_melchior["modelo"]},
+                "BALTHASAR": {"ok": r_balthasar["ok"], "tiempo": r_balthasar["tiempo"], "modelo": r_balthasar["modelo"]},
+                "CASPER": {"ok": r_casper["ok"], "tiempo": r_casper["tiempo"], "modelo": r_casper["modelo"]}
+            }
+        })
+        st.session_state.pop("admin_cache", None)
+        st.session_state.chats = chats_sync
+        if err_save:
+            st.toast(err_save, icon="⚠️")
+
+        st.rerun()
