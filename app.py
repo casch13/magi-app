@@ -514,10 +514,23 @@ def inicializar_chats_usuario(usuario):
     chats, err = cargar_historial_github(usuario)
     if err:
         st.toast(f"Sync: {err}", icon="⚠️")
-    if not chats:
-        chats = {str(uuid.uuid4()): {"titulo": "Nueva conversación", "fecha": hora_actual(), "actualizado_ts": time.time(), "mensajes": []}}
+    if not isinstance(chats, dict):
+        chats = {}
+
+    # Si ya existe un chat vacío sin usar, lo reutiliza para no acumular "Nueva conversación"
+    id_vacio = next((cid for cid, d in chats.items() if not (d.get("mensajes") or [])), None)
+    if not id_vacio:
+        id_vacio = str(uuid.uuid4())
+        chats[id_vacio] = {
+            "titulo": "Nueva conversación",
+            "fecha": hora_actual(),
+            "actualizado_ts": time.time(),
+            "mensajes": []
+        }
+
     st.session_state.chats = chats
-    st.session_state.chat_actual = list(chats.keys())[-1]
+    st.session_state.chat_actual = id_vacio
+
 
 # --- Panel Admin ---
 def mostrar_panel_admin(usuarios_validos, admins):
