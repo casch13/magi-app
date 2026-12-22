@@ -32,7 +32,7 @@ def consultar_melchior(pregunta):
             base_url="https://api.groq.com/openai/v1"
         )
         res = client.chat.completions.create(
-            model="llama-3.3-70b-versatile",
+            model="openai/gpt-oss-120b",
             messages=[
                 {"role": "system", "content": INSTRUCCION_NODO},
                 {"role": "user", "content": pregunta}
@@ -46,10 +46,10 @@ def consultar_balthasar(pregunta):
     try:
         client = OpenAI(
             api_key=st.secrets["GITHUB_TOKEN"],
-            base_url="https://models.inference.ai.azure.com"
+            base_url="https://models.github.ai/inference"
         )
         res = client.chat.completions.create(
-            model="gpt-4o-mini",
+            model="openai/gpt-4o-mini",
             messages=[
                 {"role": "system", "content": INSTRUCCION_NODO},
                 {"role": "user", "content": pregunta}
