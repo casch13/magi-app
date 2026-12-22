@@ -30,6 +30,703 @@ except Exception:
 # Configuración de la página
 st.set_page_config(page_title="MAGI", page_icon="⚖️", layout="wide")
 
+# --- Tema visual MAGI (NERV / Evangelion) ---
+def aplicar_tema_magi():
+    st.markdown(
+        """
+        <style>
+        @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Share+Tech+Mono&display=swap');
+
+        :root {
+            --magi-bg: #07090d;
+            --magi-panel: #0d1118;
+            --magi-surface: #121822;
+            --magi-amber: #ff7a00;
+            --magi-amber-soft: rgba(255, 122, 0, 0.28);
+            --magi-amber-faint: rgba(255, 122, 0, 0.10);
+            --magi-ok: #00d8a7;
+            --magi-ok-soft: rgba(0, 216, 167, 0.28);
+            --magi-err: #ff3347;
+            --magi-warn: #f59e0b;
+            --magi-text: #e6edf3;
+            --magi-muted: #8b9bb4;
+            --magi-font-mono: 'Share Tech Mono', 'IBM Plex Mono', monospace;
+            --magi-font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+        }
+
+        /* Oculta elementos internos de Streamlit (mantiene visible el botón » del menú lateral) */
+        #MainMenu {visibility: hidden;}
+        footer {visibility: hidden;}
+        [data-testid="stAppDeployButton"] {display: none !important;}
+        [data-testid="stToolbarActions"] {display: none !important;}
+        [data-testid="stDecoration"] {display: none !important;}
+
+        /* Fondo base y sutil trama táctica */
+        .stApp {
+            background-color: var(--magi-bg);
+            background-image:
+                radial-gradient(circle at 12% 0%, rgba(255, 122, 0, 0.06), transparent 40%),
+                radial-gradient(circle at 90% 100%, rgba(0, 216, 167, 0.04), transparent 36%),
+                linear-gradient(rgba(255, 122, 0, 0.018) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255, 122, 0, 0.018) 1px, transparent 1px);
+            background-size: 100% 100%, 100% 100%, 42px 42px, 42px 42px;
+            color: var(--magi-text);
+            font-family: var(--magi-font-sans);
+        }
+
+        /* Líneas de escaneo muy tenues (sin bloquear clics) */
+        .stApp::before {
+            content: "";
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 0;
+            background: repeating-linear-gradient(
+                to bottom,
+                transparent 0px,
+                transparent 3px,
+                rgba(0, 0, 0, 0.14) 4px
+            );
+            opacity: 0.35;
+        }
+
+        header[data-testid="stHeader"] {
+            background: rgba(7, 9, 13, 0.80) !important;
+            backdrop-filter: blur(8px);
+            border-bottom: 1px solid rgba(255, 122, 0, 0.18);
+        }
+
+        .main .block-container {
+            padding-top: 3.6rem;
+            padding-bottom: 5.5rem;
+            max-width: 1020px;
+            position: relative;
+            z-index: 1;
+        }
+
+        /* Quita el espacio vertical de bloques que solo contienen <style> */
+        [data-testid="stElementContainer"]:has(style) {
+            display: none !important;
+        }
+
+        /* Barra lateral estilo consola */
+        section[data-testid="stSidebar"] {
+            background: linear-gradient(180deg, #0a0d13 0%, #0d121a 100%) !important;
+            border-right: 1px solid var(--magi-amber-soft);
+        }
+        section[data-testid="stSidebar"] hr {
+            border-color: rgba(255, 122, 0, 0.22) !important;
+            margin: 0.9rem 0 !important;
+        }
+
+        /* Tipografía base y encabezados */
+        h1, h2, h3 {
+            font-family: var(--magi-font-mono) !important;
+            letter-spacing: 0.04em;
+        }
+        h1 {
+            color: var(--magi-amber) !important;
+            text-transform: uppercase;
+        }
+        h2 {
+            color: #ffb266 !important;
+        }
+        code {
+            font-family: var(--magi-font-mono) !important;
+            color: #ffb266 !important;
+            background: rgba(255, 122, 0, 0.09) !important;
+            border: 1px solid rgba(255, 122, 0, 0.22);
+            border-radius: 3px;
+            padding: 0.06rem 0.32rem !important;
+        }
+
+        /* Botones tácticos */
+        .stButton > button,
+        .stDownloadButton > button,
+        [data-testid="stFormSubmitButton"] > button {
+            border-radius: 3px !important;
+            font-family: var(--magi-font-mono) !important;
+            letter-spacing: 0.03em;
+            font-size: 0.85rem !important;
+            transition: all 0.16s ease !important;
+            border: 1px solid rgba(255, 122, 0, 0.32) !important;
+            background-color: var(--magi-surface) !important;
+            color: var(--magi-text) !important;
+        }
+        .stButton > button:hover,
+        .stDownloadButton > button:hover,
+        [data-testid="stFormSubmitButton"] > button:hover {
+            border-color: var(--magi-amber) !important;
+            color: #ffffff !important;
+            box-shadow: 0 0 10px rgba(255, 122, 0, 0.26);
+        }
+        .stButton > button[kind="primary"],
+        [data-testid="stFormSubmitButton"] > button[kind="primary"] {
+            background: linear-gradient(135deg, #ff7a00 0%, #e06200 100%) !important;
+            border-color: #ff9c33 !important;
+            color: #07090d !important;
+            font-weight: 700 !important;
+        }
+        .stButton > button[kind="primary"]:hover,
+        [data-testid="stFormSubmitButton"] > button[kind="primary"]:hover {
+            background: linear-gradient(135deg, #ff9129 0%, #ff7a00 100%) !important;
+            color: #05070a !important;
+            box-shadow: 0 0 14px rgba(255, 122, 0, 0.42);
+        }
+
+        /* Botones de historial en barra lateral alineados a la izquierda */
+        section[data-testid="stSidebar"] div[class*="st-key-sel_"] button {
+            justify-content: flex-start !important;
+            text-align: left !important;
+            font-family: var(--magi-font-sans) !important;
+            font-size: 0.83rem !important;
+            overflow: hidden;
+        }
+        section[data-testid="stSidebar"] div[class*="st-key-sel_"] button p {
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            margin: 0;
+        }
+
+        /* Botón de papelera compacto y nítido */
+        div[class*="st-key-del_"] button {
+            padding-left: 0.25rem !important;
+            padding-right: 0.25rem !important;
+            border-color: rgba(139, 155, 180, 0.28) !important;
+            color: var(--magi-muted) !important;
+        }
+        div[class*="st-key-del_"] button:hover {
+            border-color: var(--magi-err) !important;
+            color: var(--magi-err) !important;
+            background: rgba(255, 51, 71, 0.12) !important;
+            box-shadow: 0 0 8px rgba(255, 51, 71, 0.28);
+        }
+
+        /* Formularios (Login) */
+        [data-testid="stForm"] {
+            background: linear-gradient(180deg, rgba(16, 22, 31, 0.96) 0%, rgba(11, 15, 22, 0.96) 100%);
+            border: 1px solid var(--magi-amber-soft);
+            border-top: 3px solid var(--magi-amber);
+            border-radius: 3px;
+            padding: 1.4rem 1.35rem 1.2rem 1.35rem;
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+        }
+
+        /* Mensajes de chat */
+        [data-testid="stChatMessage"] {
+            background: var(--magi-panel);
+            border: 1px solid rgba(139, 155, 180, 0.18);
+            border-radius: 3px;
+            padding: 0.95rem 1.1rem;
+            margin-bottom: 0.85rem;
+            gap: 0.8rem;
+        }
+        [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) {
+            background: #10151e;
+            border-left: 3px solid var(--magi-amber);
+        }
+        [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarAssistant"]) {
+            background: #0c1219;
+            border-left: 3px solid var(--magi-ok);
+            box-shadow: inset 0 1px 0 rgba(0, 216, 167, 0.08);
+        }
+        [data-testid="stChatMessageAvatarUser"],
+        [data-testid="stChatMessageAvatarAssistant"] {
+            border-radius: 3px !important;
+            background: #0a0e14 !important;
+        }
+        [data-testid="stChatMessageAvatarUser"] {
+            border: 1px solid rgba(255, 122, 0, 0.55) !important;
+        }
+        [data-testid="stChatMessageAvatarAssistant"] {
+            border: 1px solid rgba(0, 216, 167, 0.55) !important;
+        }
+
+        /* Subtítulos de sección del veredicto de NAOKO */
+        [data-testid="stChatMessageContent"] h3 {
+            font-size: 0.98rem !important;
+            color: var(--magi-amber) !important;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            border-bottom: 1px solid rgba(255, 122, 0, 0.28);
+            padding-bottom: 0.28rem;
+            margin-top: 1.05rem !important;
+            margin-bottom: 0.6rem !important;
+        }
+        [data-testid="stChatMessageContent"] h3:first-child {
+            margin-top: 0.1rem !important;
+            color: var(--magi-ok) !important;
+            border-bottom-color: rgba(0, 216, 167, 0.30);
+        }
+        [data-testid="stChatMessageContent"] p,
+        [data-testid="stChatMessageContent"] li {
+            line-height: 1.58;
+            color: var(--magi-text);
+        }
+        [data-testid="stChatMessageContent"] a {
+            color: #4fd1c5 !important;
+        }
+
+        /* Desplegables (Registro / Fuentes / Salud) */
+        [data-testid="stExpander"] {
+            background: #0b0f16;
+            border: 1px solid rgba(255, 122, 0, 0.26) !important;
+            border-radius: 3px !important;
+            margin-top: 0.45rem;
+        }
+        [data-testid="stExpander"] summary {
+            font-family: var(--magi-font-mono) !important;
+            font-size: 0.84rem !important;
+            color: #ffd0a0 !important;
+        }
+
+        /* Pestañas dentro del registro de deliberación */
+        button[data-baseweb="tab"] {
+            font-family: var(--magi-font-mono) !important;
+            font-size: 0.82rem !important;
+            letter-spacing: 0.03em;
+            color: var(--magi-muted) !important;
+        }
+        button[data-baseweb="tab"][aria-selected="true"] {
+            color: var(--magi-amber) !important;
+        }
+        div[data-baseweb="tab-highlight"] {
+            background-color: var(--magi-amber) !important;
+        }
+
+        /* Barra inferior de entrada de chat */
+        [data-testid="stChatInput"] {
+            border-color: var(--magi-amber-soft) !important;
+            border-radius: 3px !important;
+            background: #0d121a !important;
+        }
+        [data-testid="stChatInput"]:focus-within {
+            border-color: var(--magi-amber) !important;
+            box-shadow: 0 0 12px rgba(255, 122, 0, 0.25) !important;
+        }
+        [data-testid="stChatInput"] textarea {
+            font-family: var(--magi-font-sans) !important;
+            color: var(--magi-text) !important;
+        }
+
+        /* Tarjetas de métricas del Panel Admin */
+        [data-testid="stMetric"] {
+            background: var(--magi-panel);
+            border: 1px solid rgba(255, 122, 0, 0.26);
+            border-top: 2px solid var(--magi-amber);
+            border-radius: 3px;
+            padding: 0.7rem 0.85rem;
+        }
+        [data-testid="stMetricLabel"] {
+            font-family: var(--magi-font-mono) !important;
+            text-transform: uppercase;
+            font-size: 0.72rem !important;
+            letter-spacing: 0.05em;
+            color: var(--magi-muted) !important;
+        }
+        [data-testid="stMetricValue"] {
+            font-family: var(--magi-font-mono) !important;
+            color: var(--magi-ok) !important;
+        }
+
+        /* Scrollbars discretas */
+        ::-webkit-scrollbar {
+            width: 7px;
+            height: 7px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #07090d;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(255, 122, 0, 0.35);
+            border-radius: 2px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(255, 122, 0, 0.65);
+        }
+
+        /* Componentes HTML propios de MAGI */
+        .magi-sidebar-brand {
+            border: 1px solid rgba(255, 122, 0, 0.38);
+            border-left: 4px solid var(--magi-amber);
+            background: linear-gradient(135deg, rgba(255, 122, 0, 0.14) 0%, rgba(13, 17, 24, 0.92) 70%);
+            padding: 0.65rem 0.8rem;
+            margin-bottom: 0.5rem;
+            border-radius: 2px;
+        }
+        .magi-sidebar-title {
+            font-family: var(--magi-font-mono);
+            font-size: 1.45rem;
+            font-weight: 700;
+            letter-spacing: 0.16em;
+            color: var(--magi-amber);
+            line-height: 1.05;
+        }
+        .magi-sidebar-sub {
+            font-family: var(--magi-font-mono);
+            font-size: 0.64rem;
+            letter-spacing: 0.10em;
+            color: var(--magi-muted);
+            margin-top: 0.25rem;
+            text-transform: uppercase;
+        }
+
+        .magi-login-hero {
+            text-align: center;
+            padding: 1.4rem 1rem 1rem 1rem;
+            margin-bottom: 0.7rem;
+            border-bottom: 1px solid rgba(255, 122, 0, 0.28);
+        }
+        .magi-login-code {
+            font-family: var(--magi-font-mono);
+            font-size: 0.70rem;
+            letter-spacing: 0.20em;
+            color: var(--magi-ok);
+            text-transform: uppercase;
+            margin-bottom: 0.35rem;
+        }
+        .magi-login-title {
+            font-family: var(--magi-font-mono);
+            font-size: 3.1rem;
+            font-weight: 700;
+            letter-spacing: 0.26em;
+            color: var(--magi-amber);
+            line-height: 1;
+            text-shadow: 0 0 22px rgba(255, 122, 0, 0.26);
+        }
+        .magi-login-sub {
+            font-family: var(--magi-font-mono);
+            font-size: 0.75rem;
+            letter-spacing: 0.10em;
+            color: var(--magi-muted);
+            margin-top: 0.55rem;
+            text-transform: uppercase;
+        }
+
+        .magi-topbar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.65rem;
+            padding: 0.58rem 0.9rem;
+            margin-bottom: 0.95rem;
+            background: linear-gradient(90deg, rgba(255, 122, 0, 0.10) 0%, rgba(13, 17, 24, 0.95) 45%, rgba(0, 216, 167, 0.06) 100%);
+            border: 1px solid rgba(255, 122, 0, 0.30);
+            border-left: 4px solid var(--magi-amber);
+            border-radius: 2px;
+        }
+        .magi-topbar-left {
+            display: flex;
+            align-items: baseline;
+            gap: 0.6rem;
+            flex-wrap: wrap;
+        }
+        .magi-topbar-name {
+            font-family: var(--magi-font-mono);
+            font-size: 1.25rem;
+            font-weight: 700;
+            letter-spacing: 0.18em;
+            color: var(--magi-amber);
+        }
+        .magi-topbar-tag {
+            font-family: var(--magi-font-mono);
+            font-size: 0.70rem;
+            letter-spacing: 0.08em;
+            color: var(--magi-muted);
+            text-transform: uppercase;
+        }
+        .magi-topbar-badges {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.35rem;
+        }
+        .magi-pill {
+            font-family: var(--magi-font-mono);
+            font-size: 0.67rem;
+            letter-spacing: 0.06em;
+            padding: 0.14rem 0.48rem;
+            border-radius: 2px;
+            text-transform: uppercase;
+            border: 1px solid rgba(139, 155, 180, 0.30);
+            background: rgba(18, 24, 34, 0.85);
+            color: var(--magi-text);
+        }
+        .magi-pill-amber {
+            border-color: rgba(255, 122, 0, 0.50);
+            color: #ffb266;
+        }
+        .magi-pill-ok {
+            border-color: rgba(0, 216, 167, 0.50);
+            color: var(--magi-ok);
+        }
+
+        /* Triada de estado en vivo */
+        .magi-triad-wrap {
+            margin: 0.25rem 0 0.55rem 0;
+        }
+        .magi-triad {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 0.55rem;
+        }
+        .magi-node-card {
+            position: relative;
+            padding: 0.58rem 0.65rem;
+            background: #0d121a;
+            border: 1px solid rgba(255, 122, 0, 0.28);
+            border-radius: 2px;
+            clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+        }
+        .magi-node-name {
+            font-family: var(--magi-font-mono);
+            font-size: 0.74rem;
+            letter-spacing: 0.10em;
+            color: var(--magi-muted);
+            display: flex;
+            align-items: center;
+            gap: 0.36rem;
+        }
+        .magi-node-val {
+            font-family: var(--magi-font-mono);
+            font-size: 0.92rem;
+            font-weight: 600;
+            margin-top: 0.22rem;
+            letter-spacing: 0.04em;
+        }
+        .magi-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            display: inline-block;
+            flex-shrink: 0;
+        }
+        .magi-node-card.is-wait {
+            border-color: rgba(255, 122, 0, 0.55);
+            background: linear-gradient(180deg, rgba(255, 122, 0, 0.10) 0%, #0d121a 100%);
+        }
+        .magi-node-card.is-wait .magi-dot {
+            background: var(--magi-amber);
+            animation: magiPulse 1.1s infinite ease-in-out;
+        }
+        .magi-node-card.is-wait .magi-node-val {
+            color: #ffb266;
+        }
+        .magi-node-card.is-ok {
+            border-color: rgba(0, 216, 167, 0.65);
+            background: linear-gradient(180deg, rgba(0, 216, 167, 0.11) 0%, #0c1419 100%);
+        }
+        .magi-node-card.is-ok .magi-dot {
+            background: var(--magi-ok);
+            box-shadow: 0 0 8px var(--magi-ok);
+        }
+        .magi-node-card.is-ok .magi-node-val {
+            color: var(--magi-ok);
+        }
+        .magi-node-card.is-err {
+            border-color: rgba(255, 51, 71, 0.70);
+            background: linear-gradient(180deg, rgba(255, 51, 71, 0.13) 0%, #160d10 100%);
+        }
+        .magi-node-card.is-err .magi-dot {
+            background: var(--magi-err);
+            box-shadow: 0 0 8px var(--magi-err);
+        }
+        .magi-node-card.is-err .magi-node-val {
+            color: #ff6b7a;
+        }
+        .magi-web-bar {
+            margin-top: 0.45rem;
+            padding: 0.34rem 0.62rem;
+            font-family: var(--magi-font-mono);
+            font-size: 0.74rem;
+            letter-spacing: 0.05em;
+            border-radius: 2px;
+            border: 1px solid rgba(139, 155, 180, 0.25);
+            background: #0b1017;
+            color: var(--magi-muted);
+            display: flex;
+            align-items: center;
+            gap: 0.45rem;
+        }
+        .magi-web-bar.is-ok {
+            border-color: rgba(0, 216, 167, 0.45);
+            color: var(--magi-ok);
+        }
+        .magi-web-bar.is-warn {
+            border-color: rgba(245, 158, 11, 0.45);
+            color: #fbbf24;
+        }
+        .magi-web-bar.is-wait {
+            border-color: rgba(255, 122, 0, 0.40);
+            color: #ffb266;
+        }
+        .magi-web-bar.is-err {
+            border-color: rgba(255, 51, 71, 0.45);
+            color: #ff6b7a;
+        }
+
+        .magi-empty-state {
+            text-align: center;
+            padding: 2.2rem 1.2rem;
+            margin: 1rem 0 1.2rem 0;
+            border: 1px dashed rgba(255, 122, 0, 0.30);
+            background: rgba(13, 17, 24, 0.55);
+            border-radius: 3px;
+        }
+        .magi-empty-title {
+            font-family: var(--magi-font-mono);
+            font-size: 1.05rem;
+            letter-spacing: 0.14em;
+            color: var(--magi-amber);
+            text-transform: uppercase;
+        }
+        .magi-empty-sub {
+            font-size: 0.88rem;
+            color: var(--magi-muted);
+            margin-top: 0.4rem;
+        }
+
+        @keyframes magiPulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.35; transform: scale(0.8); }
+        }
+
+        /* Ajustes móviles */
+        @media (max-width: 768px) {
+            .main .block-container {
+                padding-top: 3.1rem;
+                padding-left: 0.72rem;
+                padding-right: 0.72rem;
+                padding-bottom: 5.2rem;
+            }
+            .magi-login-title {
+                font-size: 2.4rem;
+                letter-spacing: 0.20em;
+            }
+            .magi-topbar {
+                padding: 0.5rem 0.7rem;
+            }
+            .magi-topbar-name {
+                font-size: 1.08rem;
+            }
+            .magi-triad {
+                gap: 0.35rem;
+            }
+            .magi-node-card {
+                padding: 0.44rem 0.46rem;
+            }
+            .magi-node-name {
+                font-size: 0.62rem;
+                letter-spacing: 0.04em;
+            }
+            .magi-node-val {
+                font-size: 0.76rem;
+            }
+            [data-testid="stChatMessage"] {
+                padding: 0.75rem 0.72rem;
+                gap: 0.55rem;
+            }
+        }
+        </style>
+        """,
+        unsafe_allow_html=True
+    )
+
+def _clasificar_estado(texto, es_web=False):
+    val = str(texto or "")
+    if "⏳" in val:
+        etq = val.replace("⏳", "").strip().upper() or ("BUSCANDO" if es_web else "EN ESPERA")
+        return "is-wait", etq
+    if "✅" in val:
+        return "is-ok", val.replace("✅", "").strip()
+    if "🌐" in val:
+        return "is-ok", val.replace("🌐", "").strip()
+    if "❌" in val:
+        return "is-err", val.replace("❌", "").strip()
+    if "⏱️" in val:
+        return "is-err", f"LÍMITE {val.replace('⏱️', '').strip()}"
+    if "⚠️" in val:
+        return "is-warn", val.replace("⚠️", "").strip()
+    if "⏭️" in val:
+        return "is-skip", val.replace("⏭️", "").strip()
+    return "is-wait", val
+
+def render_panel_nodos(estados):
+    partes = ['<div class="magi-triad-wrap"><div class="magi-triad">']
+    for nodo in ("MELCHIOR", "BALTHASAR", "CASPER"):
+        clase, etq = _clasificar_estado(estados.get(nodo, "⏳ esperando"))
+        etq_esc = html.escape(etq)
+        partes.append(
+            f'<div class="magi-node-card {clase}">'
+            f'<div class="magi-node-name"><span class="magi-dot"></span>{nodo}</div>'
+            f'<div class="magi-node-val">{etq_esc}</div>'
+            f'</div>'
+        )
+    partes.append('</div>')
+    if "WEB" in estados:
+        clase_w, etq_w = _clasificar_estado(estados["WEB"], es_web=True)
+        etq_w_esc = html.escape(etq_w)
+        partes.append(
+            f'<div class="magi-web-bar {clase_w}">'
+            f'<span class="magi-dot"></span>'
+            f'<span>WEB // {etq_w_esc}</span>'
+            f'</div>'
+        )
+    partes.append('</div>')
+    return "".join(partes)
+
+def render_login_banner():
+    st.markdown(
+        '<div class="magi-login-hero">'
+        '<div class="magi-login-code">NODO DE AUDITORÍA // ACCESO RESTRINGIDO</div>'
+        '<div class="magi-login-title">MAGI</div>'
+        '<div class="magi-login-sub">MELCHIOR &bull; BALTHASAR &bull; CASPER &rarr; NAOKO</div>'
+        '</div>',
+        unsafe_allow_html=True
+    )
+
+def render_sidebar_brand(usuario, es_admin):
+    rol_txt = "ADMIN" if es_admin else "OPERADOR"
+    u_esc = html.escape(str(usuario).upper())
+    st.markdown(
+        '<div class="magi-sidebar-brand">'
+        '<div class="magi-sidebar-title">MAGI</div>'
+        f'<div class="magi-sidebar-sub">{rol_txt} // {u_esc}</div>'
+        '</div>',
+        unsafe_allow_html=True
+    )
+
+def render_topbar(modo_profundidad, usar_web):
+    modo_esc = html.escape(str(modo_profundidad).upper())
+    web_clase = "magi-pill-ok" if usar_web else ""
+    web_txt = "WEB INDEP." if usar_web else "SIN WEB"
+    st.markdown(
+        '<div class="magi-topbar">'
+        '<div class="magi-topbar-left">'
+        '<span class="magi-topbar-name">MAGI</span>'
+        '<span class="magi-topbar-tag">// CONSENSO NEUTRO &bull; NAOKO CIEGO</span>'
+        '</div>'
+        '<div class="magi-topbar-badges">'
+        f'<span class="magi-pill magi-pill-amber">{modo_esc}</span>'
+        f'<span class="magi-pill {web_clase}">{web_txt}</span>'
+        '<span class="magi-pill">3 NODOS</span>'
+        '</div>'
+        '</div>',
+        unsafe_allow_html=True
+    )
+
+def render_empty_chat():
+    st.markdown(
+        '<div class="magi-empty-state">'
+        '<div class="magi-empty-title">TERMINAL LISTA</div>'
+        '<div class="magi-empty-sub">Envía una consulta para deliberar en paralelo entre MELCHIOR, BALTHASAR y CASPER con auditoría ciega de NAOKO.</div>'
+        '</div>',
+        unsafe_allow_html=True
+    )
+
+aplicar_tema_magi()
+
 REPO_HISTORIAL = "casch13/magi-historial"
 ARCHIVO_USO = "uso_sistema.json"
 DIAS_SESION_DEFAULT = 7
@@ -874,8 +1571,6 @@ def _calcular_estadisticas_admin(datos_admin, usuarios_validos, admins):
         hist_3_3 = 0
         hist_web = 0
         hist_fuentes = 0
-        hist_conciso = 0
-        hist_detallado = 0
         hist_nodos = {
             "MELCHIOR": {"ok": 0, "total": 0, "suma_tiempo": 0.0},
             "BALTHASAR": {"ok": 0, "total": 0, "suma_tiempo": 0.0},
@@ -903,10 +1598,6 @@ def _calcular_estadisticas_admin(datos_admin, usuarios_validos, admins):
                 if t.get("web_activa") is True or (t.get("fuentes") or []):
                     hist_web += 1
                     hist_fuentes += len(t.get("fuentes") or [])
-                if t.get("modo") == "Detallado":
-                    hist_detallado += 1
-                elif t.get("modo") == "Conciso":
-                    hist_conciso += 1
 
                 dia_k = _fecha_a_dia_clave(t, cdatos)
                 hist_dias[dia_k] = hist_dias.get(dia_k, 0) + 1
@@ -935,7 +1626,6 @@ def _calcular_estadisticas_admin(datos_admin, usuarios_validos, admins):
                 if todos_ok:
                     hist_3_3 += 1
 
-        # Combina telemetría persistente (incluye borrados/logins) con historial guardado
         tel_consultas = int(tel.get("consultas") or 0)
         usar_tel_consultas = tel_consultas >= hist_consultas and tel_consultas > 0
 
@@ -960,7 +1650,9 @@ def _calcular_estadisticas_admin(datos_admin, usuarios_validos, admins):
             nodos_global[nom]["suma_tiempo"] += nodos_u[nom]["suma_tiempo"]
 
         tel_modelos = tel.get("modelos") or {}
-        modelos_u = tel_modelos if (sum(int(v.get("ok", 0)) + int(v.get("error", 0)) for v in tel_modelos.values()) >= sum(v["ok"] + v["error"] for v in hist_modelos.values())) else hist_modelos
+        total_tel_m = sum(int(v.get("ok", 0)) + int(v.get("error", 0)) for v in tel_modelos.values())
+        total_hist_m = sum(v["ok"] + v["error"] for v in hist_modelos.values())
+        modelos_u = tel_modelos if total_tel_m >= total_hist_m else hist_modelos
         for mod_k, mod_v in modelos_u.items():
             mg = modelos_global.setdefault(mod_k, {"ok": 0, "error": 0})
             mg["ok"] += int(mod_v.get("ok") or 0)
@@ -1022,10 +1714,22 @@ def _filas_a_csv(filas):
     return buf.getvalue()
 
 def mostrar_panel_admin(usuarios_validos, admins):
-    st.title("🛡️ Panel de Administración — MAGI")
+    st.markdown(
+        '<div class="magi-topbar">'
+        '<div class="magi-topbar-left">'
+        '<span class="magi-topbar-name">MAGI // ADMIN</span>'
+        '<span class="magi-topbar-tag">TELEMETRÍA Y AUDITORÍA DE USUARIOS</span>'
+        '</div>'
+        '<div class="magi-topbar-badges">'
+        '<span class="magi-pill magi-pill-amber">ACCESO ELEVADO</span>'
+        '</div>'
+        '</div>',
+        unsafe_allow_html=True
+    )
+
     col_info, col_ref = st.columns([4, 1], vertical_alignment="center")
     with col_ref:
-        if st.button("🔄 Actualizar datos", use_container_width=True, type="primary"):
+        if st.button("Actualizar datos", use_container_width=True, type="primary"):
             st.session_state.pop("admin_cache", None)
             st.rerun()
 
@@ -1062,8 +1766,8 @@ def mostrar_panel_admin(usuarios_validos, admins):
     k5.metric("Con búsqueda web", f"{pct_web}%")
 
     st.caption(
-        "Para consultas anteriores a esta actualización, las métricas se calculan desde cada historial guardado; "
-        f"los logins, reintentos, re-auditorías y borrados se acumulan en `{ARCHIVO_USO}`."
+        "Para consultas anteriores a la telemetría, las métricas se calculan desde cada historial guardado; "
+        f"logins, reintentos, re-auditorías y borrados se acumulan en `{ARCHIVO_USO}`."
     )
 
     tab_res, tab_graf, tab_aud = st.tabs([
@@ -1079,7 +1783,7 @@ def mostrar_panel_admin(usuarios_validos, admins):
             c_csv, c_json = st.columns(2)
             with c_csv:
                 st.download_button(
-                    "📥 Descargar tabla (.csv)",
+                    "Descargar tabla (.csv)",
                     data=_filas_a_csv(filas),
                     file_name=f"MAGI_uso_usuarios_{fecha_iso_actual()}.csv",
                     mime="text/csv",
@@ -1092,7 +1796,7 @@ def mostrar_panel_admin(usuarios_validos, admins):
                     "uso_sistema": datos_admin["uso_usuarios"]
                 }
                 st.download_button(
-                    "📥 Descargar reporte (.json)",
+                    "Descargar reporte (.json)",
                     data=json.dumps(export_json, ensure_ascii=False, indent=2),
                     file_name=f"MAGI_uso_reporte_{fecha_iso_actual()}.json",
                     mime="application/json",
@@ -1231,26 +1935,27 @@ if not st.session_state.usuario_actual:
             st.warning("Tu sesión expiró o dejó de ser válida. Inicia sesión nuevamente.")
 
 if not st.session_state.usuario_actual:
-    st.title("⚖️ MAGI")
-    st.caption("Acceso restringido • Inicia sesión para cargar tu historial sincronizado")
-    with st.form("form_login"):
-        usuario_in = st.text_input("Usuario:").strip().lower()
-        password_in = st.text_input("Contraseña:", type="password")
-        entrar = st.form_submit_button("Iniciar sesión", type="primary")
-        if entrar:
-            if usuario_in in usuarios_validos and verificar_password(password_in, usuarios_validos[usuario_in]):
-                st.session_state.usuario_actual = usuario_in
-                st.session_state.es_admin = (usuario_in in admins)
-                st.session_state.vista_actual = "chat"
-                token_nuevo = crear_token_sesion(usuario_in, usuarios_validos[usuario_in])
-                _guardar_param("sesion", token_nuevo)
-                _borrar_param("vista")
-                with st.spinner("Cargando historial sincronizado..."):
-                    inicializar_chats_usuario(usuario_in)
-                    registrar_evento_uso(usuario_in, {"tipo": "login"})
-                st.rerun()
-            else:
-                st.error("Usuario o contraseña incorrectos.")
+    _, col_centro, _ = st.columns([1, 1.5, 1])
+    with col_centro:
+        render_login_banner()
+        with st.form("form_login"):
+            usuario_in = st.text_input("USUARIO", placeholder="ej: camilo").strip().lower()
+            password_in = st.text_input("CONTRASEÑA", type="password", placeholder="••••••••")
+            entrar = st.form_submit_button("ACCEDER A MAGI", type="primary", use_container_width=True)
+            if entrar:
+                if usuario_in in usuarios_validos and verificar_password(password_in, usuarios_validos[usuario_in]):
+                    st.session_state.usuario_actual = usuario_in
+                    st.session_state.es_admin = (usuario_in in admins)
+                    st.session_state.vista_actual = "chat"
+                    token_nuevo = crear_token_sesion(usuario_in, usuarios_validos[usuario_in])
+                    _guardar_param("sesion", token_nuevo)
+                    _borrar_param("vista")
+                    with st.spinner("Cargando historial sincronizado..."):
+                        inicializar_chats_usuario(usuario_in)
+                        registrar_evento_uso(usuario_in, {"tipo": "login"})
+                    st.rerun()
+                else:
+                    st.error("Credenciales inválidas.")
     st.stop()
 
 usuario = st.session_state.usuario_actual
@@ -1301,17 +2006,16 @@ def exportar_chat_md(chat):
         lineas.append("---\n")
     return "\n".join(lineas)
 
-# 2. Barra lateral: Usuario, navegación admin, sincronización, controles e historial
+# 2. Barra lateral: Marca, usuario, navegación admin, controles e historial
 with st.sidebar:
-    st.title("⚖️ MAGI")
-    etq_rol = " (Admin)" if es_admin else ""
-    st.caption(f"👤 Sesión: **{usuario}**{etq_rol}")
+    render_sidebar_brand(usuario, es_admin)
 
     if es_admin:
         col_v1, col_v2 = st.columns(2)
         with col_v1:
             if st.button(
-                "💬 Chat",
+                "Chat",
+                icon=":material/chat:",
                 use_container_width=True,
                 type="primary" if st.session_state.vista_actual == "chat" else "secondary"
             ):
@@ -1320,7 +2024,8 @@ with st.sidebar:
                 st.rerun()
         with col_v2:
             if st.button(
-                "🛡️ Admin",
+                "Admin",
+                icon=":material/shield_person:",
                 use_container_width=True,
                 type="primary" if st.session_state.vista_actual == "admin" else "secondary"
             ):
@@ -1331,13 +2036,13 @@ with st.sidebar:
 
     col_sync, col_out = st.columns(2)
     with col_sync:
-        if st.button("🔄 Sincronizar", use_container_width=True, help="Recargar historial desde la nube"):
+        if st.button("Sync", icon=":material/sync:", use_container_width=True, help="Recargar historial desde la nube"):
             inicializar_chats_usuario(usuario)
             st.session_state.pop("admin_cache", None)
             st.toast("Datos sincronizados", icon="✅")
             st.rerun()
     with col_out:
-        if st.button("🚪 Salir", use_container_width=True):
+        if st.button("Salir", icon=":material/logout:", use_container_width=True):
             _borrar_param("sesion")
             _borrar_param("vista")
             for clave in (
@@ -1348,7 +2053,7 @@ with st.sidebar:
                 st.session_state.pop(clave, None)
             st.rerun()
 
-    if st.button("➕ Nueva conversación", use_container_width=True, type="primary"):
+    if st.button("Nueva consulta", icon=":material/add:", use_container_width=True, type="primary"):
         crear_nuevo_chat()
         st.session_state.vista_actual = "chat"
         _borrar_param("vista")
@@ -1363,7 +2068,7 @@ with st.sidebar:
         help="Conciso: ideal para lectura rápida y celular. Detallado: análisis profundo."
     )
     usar_web = st.toggle(
-        "🌐 Búsqueda web independiente",
+        "Búsqueda web independiente",
         value=True,
         help=(
             "Consulta DuckDuckGo, Wikipedia y Noticias en paralelo con los 3 nodos, "
@@ -1374,7 +2079,8 @@ with st.sidebar:
     chat_para_exportar = st.session_state.chats[st.session_state.chat_actual]
     if chat_para_exportar["mensajes"]:
         st.download_button(
-            label="📥 Exportar chat (.md)",
+            label="Exportar chat (.md)",
+            icon=":material/download:",
             data=exportar_chat_md(chat_para_exportar),
             file_name=f"MAGI_{chat_para_exportar['titulo'][:20].replace(' ', '_')}.md",
             mime="text/markdown",
@@ -1382,7 +2088,7 @@ with st.sidebar:
         )
 
     if st.session_state.get("metricas_nodos"):
-        with st.expander("📊 Salud de nodos (sesión)"):
+        with st.expander("Salud de nodos (sesión)"):
             for nom in ("MELCHIOR", "BALTHASAR", "CASPER"):
                 m = st.session_state.metricas_nodos.get(nom)
                 if m and m["total"] > 0:
@@ -1391,16 +2097,15 @@ with st.sidebar:
                     st.caption(f"**{nom}**: {pct}% OK ({m['ok']}/{m['total']}) • ~{prom}s")
 
     st.divider()
-    st.caption("Historial sincronizado")
+    st.caption("HISTORIAL SINCRONIZADO")
 
     for cid, datos in list(st.session_state.chats.items())[::-1]:
         col_chat, col_del = st.columns([7, 2], gap="small", vertical_alignment="center")
         es_actual = (cid == st.session_state.chat_actual and st.session_state.vista_actual == "chat")
         fecha_tag = datos.get("fecha", "")
-        etiqueta = f"💬 {datos['titulo']}"
         with col_chat:
             if st.button(
-                etiqueta,
+                datos["titulo"],
                 key=f"sel_{cid}",
                 use_container_width=True,
                 type="secondary" if not es_actual else "primary",
@@ -1440,18 +2145,6 @@ with st.sidebar:
                     if err_save:
                         st.toast(err_save, icon="⚠️")
                     st.rerun()
-
-    st.markdown(
-        """
-        <style>
-        div[class*="st-key-del_"] button {
-            padding-left: 0.25rem !important;
-            padding-right: 0.25rem !important;
-        }
-        </style>
-        """,
-        unsafe_allow_html=True
-    )
 
 # Si el usuario admin está viendo el Panel Admin, renderizarlo aquí y detener el chat
 if st.session_state.vista_actual == "admin" and es_admin:
@@ -1909,7 +2602,7 @@ def mostrar_registro_deliberacion(turno):
     motores_err = turno.get("motores_web_error") or []
 
     if fuentes:
-        with st.expander(f"🌐 Fuentes web consultadas ({len(fuentes)})"):
+        with st.expander(f"Fuentes web consultadas ({len(fuentes)})"):
             info_meta = []
             if consultas:
                 info_meta.append("Búsqueda: " + " • ".join(f"`{q}`" for q in consultas))
@@ -1943,7 +2636,7 @@ def mostrar_registro_deliberacion(turno):
     etq_b = f"BALTHASAR {'✅' if b['ok'] else '❌'} {b['tiempo']}s"
     etq_c = f"CASPER {'✅' if c['ok'] else '❌'} {c['tiempo']}s"
 
-    with st.expander(f"📂 Registro de Deliberación ({etq_m} | {etq_b} | {etq_c})"):
+    with st.expander(f"Registro de Deliberación  |  {etq_m}  •  {etq_b}  •  {etq_c}"):
         mapa = turno.get("mapa_ciego")
         if mapa:
             leyenda = " • ".join(f"**{k}** → {v}" for k, v in sorted(mapa.items()))
@@ -1968,8 +2661,10 @@ def mostrar_registro_deliberacion(turno):
 # 6. Interfaz principal del chat activo
 chat_id = st.session_state.chat_actual
 chat_activo = st.session_state.chats[chat_id]
-etq_web_cabecera = "Web indep." if usar_web else "Sin web"
-st.caption(f"MELCHIOR • BALTHASAR • CASPER → Juez: NAOKO (Ciego + {etq_web_cabecera}) • **{modo_profundidad}**")
+render_topbar(modo_profundidad, usar_web)
+
+if not chat_activo["mensajes"]:
+    render_empty_chat()
 
 for idx, turno in enumerate(chat_activo["mensajes"]):
     with st.chat_message("user"):
@@ -2028,7 +2723,7 @@ for idx, turno in enumerate(chat_activo["mensajes"]):
             if hubo_fallo:
                 col_b1, col_b2 = st.columns(2)
                 with col_b1:
-                    if st.button("🔄 Reintentar consulta para buscar 3/3", key=f"retry_{idx}", use_container_width=True):
+                    if st.button("Reintentar para buscar 3/3", icon=":material/refresh:", key=f"retry_{idx}", use_container_width=True):
                         st.session_state.reintentar_texto = turno["pregunta"]
                         chat_activo["mensajes"].pop()
                         chat_activo["actualizado_ts"] = time.time()
@@ -2042,10 +2737,10 @@ for idx, turno in enumerate(chat_activo["mensajes"]):
                             st.toast(err_save, icon="⚠️")
                         st.rerun()
                 with col_b2:
-                    if st.button("🌐 Re-auditar con web forzada", key=f"reaudit_{idx}", use_container_width=True):
+                    if st.button("Re-auditar con web forzada", icon=":material/travel_explore:", key=f"reaudit_{idx}", use_container_width=True):
                         ejecutar_reauditoria()
             else:
-                if st.button("🌐 Re-auditar con web forzada", key=f"reaudit_{idx}", use_container_width=True):
+                if st.button("Re-auditar con web forzada", icon=":material/travel_explore:", key=f"reaudit_{idx}", use_container_width=True):
                     ejecutar_reauditoria()
 
 # Entrada de chat
@@ -2083,7 +2778,7 @@ if pregunta:
         estados = {"MELCHIOR": "⏳ esperando", "BALTHASAR": "⏳ esperando", "CASPER": "⏳ esperando"}
         if usar_web:
             estados["WEB"] = "⏳ buscando"
-        estado_box.info(" • ".join(f"**{k}**: {v}" for k, v in estados.items()))
+        estado_box.markdown(render_panel_nodos(estados), unsafe_allow_html=True)
 
         resultados = {}
         datos_web = None
@@ -2123,7 +2818,7 @@ if pregunta:
                                 "omitida": False
                             }
                             estados["WEB"] = "⚠️ error"
-                        estado_box.info(" • ".join(f"**{k}**: {v}" for k, v in estados.items()))
+                        estado_box.markdown(render_panel_nodos(estados), unsafe_allow_html=True)
                         continue
 
                     try:
@@ -2139,7 +2834,7 @@ if pregunta:
                         }
                     resultados[nombre] = res
                     estados[nombre] = f"{'✅' if res['ok'] else '❌'} {res['tiempo']}s"
-                    estado_box.info(" • ".join(f"**{k}**: {v}" for k, v in estados.items()))
+                    estado_box.markdown(render_panel_nodos(estados), unsafe_allow_html=True)
             except FuturesTimeout:
                 pass
 
@@ -2166,7 +2861,7 @@ if pregunta:
                         "detalle_intentos": []
                     }
                     estados[nombre] = f"⏱️ {int(LIMITE_GLOBAL_NODOS)}s"
-            estado_box.info(" • ".join(f"**{k}**: {v}" for k, v in estados.items()))
+            estado_box.markdown(render_panel_nodos(estados), unsafe_allow_html=True)
         finally:
             executor.shutdown(wait=False, cancel_futures=True)
 
