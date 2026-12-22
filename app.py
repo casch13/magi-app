@@ -106,7 +106,7 @@ def arbitrar_naoko(pregunta, r_melchior, r_balthasar, r_casper):
     (Indica si hubo Unanimidad 3/3, Mayoría 2/3 o Conflicto, y si algún nodo dio error técnico).
     """
     res = client.models.generate_content(
-        model="gemini-2.5-flash",
+        model="gemini-3.5-flash-lite",
         contents=prompt_juez
     )
     return res.text
