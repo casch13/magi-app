@@ -851,18 +851,41 @@ def aplicar_tema_magi(tema="oscuro"):
             color: var(--magi-text) !important;
             fill: var(--magi-text) !important;
         }
-        /* Botones secundarios claros con relieve suave */
+        /* Botones secundarios, historial y papelera en modo claro */
         .stButton > button:not([kind="primary"]),
-        .stDownloadButton > button {
+        .stDownloadButton > button,
+        section[data-testid="stSidebar"] .stButton > button:not([kind="primary"]),
+        section[data-testid="stSidebar"] div[class*="st-key-sel_"] button:not([kind="primary"]),
+        div[class*="st-key-del_"] button {
             background-color: #ffffff !important;
             color: var(--magi-text) !important;
-            border-color: rgba(217, 98, 0, 0.34) !important;
+            border: 1px solid rgba(217, 98, 0, 0.34) !important;
+        }
+        .stButton > button:not([kind="primary"]) p,
+        .stButton > button:not([kind="primary"]) span,
+        .stDownloadButton > button p,
+        section[data-testid="stSidebar"] div[class*="st-key-sel_"] button:not([kind="primary"]) p,
+        div[class*="st-key-del_"] button svg,
+        div[class*="st-key-del_"] button span {
+            color: var(--magi-text) !important;
+            fill: var(--magi-text) !important;
         }
         .stButton > button:not([kind="primary"]):hover,
-        .stDownloadButton > button:hover {
+        .stDownloadButton > button:hover,
+        section[data-testid="stSidebar"] div[class*="st-key-sel_"] button:not([kind="primary"]):hover {
             background-color: #fff4e8 !important;
             color: #9e4000 !important;
             border-color: var(--magi-amber) !important;
+        }
+        div[class*="st-key-del_"] button:hover {
+            background-color: var(--magi-err-bg) !important;
+            border-color: var(--magi-err) !important;
+            color: var(--magi-err) !important;
+        }
+        div[class*="st-key-del_"] button:hover svg,
+        div[class*="st-key-del_"] button:hover span {
+            color: var(--magi-err) !important;
+            fill: var(--magi-err) !important;
         }
         /* Inputs, áreas de texto y selectbox */
         [data-baseweb="input"],
@@ -889,7 +912,16 @@ def aplicar_tema_magi(tema="oscuro"):
         [data-baseweb="popover"] li[role="option"]:hover {
             background-color: #fff2e3 !important;
         }
-        /* Chat input en modo claro */
+        /* Franja inferior fija completa (stBottom) y chat input en modo claro */
+        [data-testid="stBottom"],
+        [data-testid="stBottom"] > div,
+        [data-testid="stBottomBlockContainer"],
+        .stChatFloatingInputContainer {
+            background-color: var(--magi-bg) !important;
+            background-image: none !important;
+            border-top: 1px solid var(--magi-amber-soft) !important;
+            box-shadow: 0 -4px 16px rgba(24, 32, 44, 0.06) !important;
+        }
         [data-testid="stChatInput"],
         [data-testid="stChatInput"] > div,
         [data-testid="stChatInput"] [data-baseweb="textarea"],
@@ -897,12 +929,16 @@ def aplicar_tema_magi(tema="oscuro"):
             background-color: #ffffff !important;
             color: var(--magi-text) !important;
         }
+        [data-testid="stChatInput"] {
+            border: 1px solid rgba(217, 98, 0, 0.42) !important;
+        }
         [data-testid="stChatInput"] [data-testid="stChatInputSubmitButton"] {
             background-color: transparent !important;
             color: var(--magi-amber) !important;
         }
         [data-testid="stChatInput"] [data-testid="stChatInputSubmitButton"] svg {
             fill: var(--magi-amber) !important;
+            color: var(--magi-amber) !important;
         }
         /* Desplegables, alertas, spinner y toast */
         [data-testid="stExpander"] summary svg {
