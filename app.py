@@ -1,5 +1,5 @@
+import time
 import streamlit as st
-import httpx
 from concurrent.futures import ThreadPoolExecutor
 from google import genai
 from openai import OpenAI
@@ -7,7 +7,7 @@ from openai import OpenAI
 # Configuración de la página
 st.set_page_config(page_title="Sistema MAGI", page_icon="⚖️", layout="wide")
 st.title("⚖️ Sistema MAGI (3+1)")
-st.caption("MELCHIOR-1 (Groq) • BALTHASAR-2 (GitHub/GPT) • CASPER-3 (OpenRouter) → Juez: NAOKO (Gemini)")
+st.caption("MELCHIOR-1 (Groq/GPT-OSS) • BALTHASAR-2 (Groq/Llama) • CASPER-3 (OpenRouter) → Juez: NAOKO (Gemini)")
 
 # 1. Control de acceso con PIN
 if "autenticado" not in st.session_state:
@@ -45,23 +45,18 @@ def consultar_melchior(pregunta):
 
 def consultar_balthasar(pregunta):
     try:
-        url = "https://models.github.ai/inference/chat/completions"
-        headers = {
-            "Authorization": f"Bearer {st.secrets['GITHUB_TOKEN']}",
-            "Content-Type": "application/json",
-            "Accept": "application/vnd.github+json"
-        }
-        payload = {
-            "model": "openai/gpt-4o-mini",
-            "messages": [
+        client = OpenAI(
+            api_key=st.secrets["GROQ_API_KEY"],
+            base_url="https://api.groq.com/openai/v1"
+        )
+        res = client.chat.completions.create(
+            model="llama-3.1-8b-instant",
+            messages=[
                 {"role": "system", "content": INSTRUCCION_NODO},
                 {"role": "user", "content": pregunta}
             ]
-        }
-        r = httpx.post(url, headers=headers, json=payload, timeout=30.0)
-        if r.status_code != 200:
-            return f"[ERROR EN BALTHASAR-2: HTTP {r.status_code} - {r.text[:200]}]"
-        return r.json()["choices"][0]["message"]["content"]
+        )
+        return res.choices[0].message.content
     except Exception as e:
         return f"[ERROR EN BALTHASAR-2: {e}]"
 
@@ -82,7 +77,7 @@ def consultar_casper(pregunta):
     except Exception as e:
         return f"[ERROR EN CASPER-3: {e}]"
 
-# 3. Función del Juez (NAOKO / Gemini)
+# 3. Función del Juez (NAOKO / Gemini) con reintento automático
 def arbitrar_naoko(pregunta, r_melchior, r_balthasar, r_casper):
     client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
     prompt_juez = f"""
@@ -111,11 +106,18 @@ def arbitrar_naoko(pregunta, r_melchior, r_balthasar, r_casper):
     ### 📊 Nivel de Consenso
     (Indica si hubo Unanimidad 3/3, Mayoría 2/3 o Conflicto, y si algún nodo dio error técnico).
     """
-    res = client.models.generate_content(
-        model="gemini-3.5-flash-lite",
-        contents=prompt_juez
-    )
-    return res.text
+    ultimo_error = None
+    for intento in range(3):
+        try:
+            res = client.models.generate_content(
+                model="gemini-3.5-flash-lite",
+                contents=prompt_juez
+            )
+            return res.text
+        except Exception as e:
+            ultimo_error = e
+            time.sleep(2)
+    raise ultimo_error
 
 # 4. Interfaz principal
 pregunta = st.text_area("Escribe tu consulta para MAGI:", height=110, placeholder="Ej: ¿Cuál es la diferencia real entre...")
@@ -146,10 +148,10 @@ if st.button("Iniciar Deliberación MAGI", type="primary", use_container_width=T
         
         col1, col2, col3 = st.columns(3)
         with col1:
-            with st.expander("MELCHIOR-1 (Groq)"):
+            with st.expander("MELCHIOR-1 (GPT-OSS)"):
                 st.markdown(r_melchior)
         with col2:
-            with st.expander("BALTHASAR-2 (GPT-4o-mini)"):
+            with st.expander("BALTHASAR-2 (Llama 3.1)"):
                 st.markdown(r_balthasar)
         with col3:
             with st.expander("CASPER-3 (OpenRouter)"):
