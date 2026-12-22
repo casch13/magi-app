@@ -684,4 +684,328 @@ with st.sidebar:
     for cid, dat in list(st.session_state.chats.items())[::-1]:
         c_ch, c_dl = st.columns([7, 2], gap="small", vertical_alignment="center")
         es_sel = (cid == st.session_state.chat_actual and st.session_state.vista_actual == "chat")
-        if c_ch.button(dat["titulo"], key=f"sel_{cid}", use_container_width=True, type="
+        if c_ch.button(dat["titulo"], key=f"sel_{cid}", use_container_width=True, type="primary" if es_sel else "secondary"):
+            st.session_state.chat_actual = cid
+            st.session_state.vista_actual = "chat"
+            st.rerun()
+        if len(st.session_state.chats) > 1 and c_dl.button(":material/delete:", key=f"del_{cid}", use_container_width=True):
+            del st.session_state.chats[cid]
+            st.session_state.chats, _ = guardar_historial_github(usuario, st.session_state.chats, id_eliminado=cid)
+            registrar_evento_uso(usuario, {"tipo": "chat_eliminado"})
+            if st.session_state.chat_actual not in st.session_state.chats:
+                st.session_state.chat_actual = list(st.session_state.chats.keys())[-1]
+            st.rerun()
+
+if st.session_state.vista_actual == "admin" and es_admin:
+    mostrar_panel_admin(usuarios_validos, admins)
+    st.stop()
+
+# --- Nodos neutros ---
+INSTRUCCION_NODO = (
+    "Responde en español de forma neutral, objetiva y precisa, sin saludos ni títulos (#/##). "
+    "Usa: **Respuesta directa:** (2-3 líneas), **Puntos clave:** (viñetas cortas), **Matiz crítico:** (1-2 líneas)."
+)
+
+def _msgs(hist, q, modo):
+    m = [{"role": "system", "content": INSTRUCCION_NODO + (" Sé breve." if modo == "Conciso" else " Detalla con rigor.")}]
+    for t in hist[-4:]:
+        m += [{"role": "user", "content": t["pregunta"]}, {"role": "assistant", "content": t["veredicto"]}]
+    return m + [{"role": "user", "content": q}]
+
+def _err(e):
+    return re.sub(r"\b(MELCHIOR|BALTHASAR|CASPER)\b", "nodo", str(e).replace("\n", " "), flags=re.I)[:140]
+
+def _es_cuota_o_auth(e):
+    bajo = str(e).lower()
+    return any(k in bajo for k in ("exceeded your current quota", "billing", "insufficient quota", "api_key", "401", "403"))
+
+def _max_tok(modo):
+    return MAX_TOKENS_CONCISO if modo == "Conciso" else MAX_TOKENS_DETALLADO
+
+def _llamar_openai(key, url, mod, msgs, max_tok, t_lim):
+    def run():
+        c = OpenAI(api_key=key, base_url=url, timeout=t_lim, max_retries=0)
+        r = c.chat.completions.create(model=mod, messages=msgs, max_tokens=max_tok)
+        txt = (r.choices[0].message.content or "").strip()
+        if not txt:
+            raise ValueError("Respuesta vacía")
+        return txt
+    return _ejecutar_con_timeout_real(run, t_lim)
+
+def consultar_melchior(gk, hist, q, modo):
+    t0, mt, det = time.time(), _max_tok(modo), []
+    for mod in ("openai/gpt-oss-120b", "openai/gpt-oss-20b"):
+        try:
+            txt = _llamar_openai(gk, "https://api.groq.com/openai/v1", mod, _msgs(hist, q, modo), mt, TIMEOUT_INTENTO)
+            return {"texto": txt, "ok": True, "tiempo": round(time.time() - t0, 1), "modelo": mod, "error_resumen": "", "detalle_intentos": det + [f"{mod}:OK"]}
+        except Exception as e:
+            det.append(f"{mod}:{_err(e)}")
+    return {"texto": f"[ERROR MELCHIOR] {' | '.join(det)}", "ok": False, "tiempo": round(time.time() - t0, 1), "modelo": "openai/gpt-oss-20b", "error_resumen": det[-1], "detalle_intentos": det}
+
+def consultar_balthasar(gk, ork, hist, q, mods, modo):
+    t0, mt, det = time.time(), _max_tok(modo), []
+    for i in range(2):
+        mod = mods[i] if i < len(mods) else mods[0]
+        usar_or = (i == 1 and any(x in " ".join(det).lower() for x in ("429", "503", "timeout", "tiempo")))
+        url, key, suf = ("https://openrouter.ai/api/v1", ork, " (OR)") if usar_or else ("https://api.groq.com/openai/v1", gk, "")
+        mod_real = "openrouter/free" if usar_or else mod
+        try:
+            txt = _llamar_openai(key, url, mod_real, _msgs(hist, q, modo), mt, TIMEOUT_INTENTO)
+            return {"texto": txt, "ok": True, "tiempo": round(time.time() - t0, 1), "modelo": mod_real + suf, "error_resumen": "", "detalle_intentos": det + [f"{mod_real + suf}:OK"]}
+        except Exception as e:
+            det.append(f"{mod_real}:{_err(e)}")
+    return {"texto": f"[ERROR BALTHASAR] {' | '.join(det)}", "ok": False, "tiempo": round(time.time() - t0, 1), "modelo": mods[0], "error_resumen": det[-1], "detalle_intentos": det}
+
+def consultar_casper(gk, ork, hist, q, mods_or, fb_groq, modo, offset=0):
+    t0, mt, det = time.time(), _max_tok(modo), []
+    conc = [m for m in mods_or if m != "openrouter/free"]
+    if conc:
+        off = offset % len(conc)
+        conc = conc[off:] + conc[:off]
+    tries = [
+        (ork, "https://openrouter.ai/api/v1", conc[0] if conc else "openrouter/free", "", TIMEOUT_INTENTO_CASPER),
+        (ork, "https://openrouter.ai/api/v1", "openrouter/free", "", TIMEOUT_INTENTO_CASPER),
+    ]
+    if fb_groq:
+        tries.append((gk, "https://api.groq.com/openai/v1", fb_groq, " (respaldo Groq)", 8.0))
+    for key, url, mod, suf, tl in tries:
+        try:
+            txt = _llamar_openai(key, url, mod, _msgs(hist, q, modo), mt, tl)
+            return {"texto": txt, "ok": True, "tiempo": round(time.time() - t0, 1), "modelo": mod + suf, "error_resumen": "", "detalle_intentos": det + [f"{mod + suf}:OK"]}
+        except Exception as e:
+            det.append(f"{mod + suf}:{_err(e)}")
+    return {"texto": f"[ERROR CASPER] {' | '.join(det)}", "ok": False, "tiempo": round(time.time() - t0, 1), "modelo": tries[0][2], "error_resumen": det[-1], "detalle_intentos": det}
+
+# --- NAOKO (Juez a ciegas) ---
+def arbitrar_naoko(q, rm, rb, rc, modo, hist=None, datos_web=None):
+    client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
+    pares = [("MELCHIOR", rm), ("BALTHASAR", rb), ("CASPER", rc)]
+    random.shuffle(pares)
+    mapa = {l: n for l, (n, _) in zip(("A", "B", "C"), pares)}
+    bloques = "\n\n".join(
+        f"--- RESPUESTA {l} ---\n" + (re.sub(r"\b(MELCHIOR|BALTHASAR|CASPER)\b", f"RESPUESTA {l}", r["texto"], flags=re.I) if r.get("ok") else f"[FALLO: {r.get('error_resumen')}]")
+        for l, (_, r) in zip(("A", "B", "C"), pares)
+    )
+    fuentes = (datos_web or {}).get("fuentes") or []
+    ev = "\n\n".join(f"[F{i}] ({f.get('origen', 'Web')}) {f['titulo']}\nURL: {f['url']}\n{f.get('snippet', '')}" for i, f in enumerate(fuentes, 1))
+    sys_p = (
+        "Eres NAOKO, árbitro neutral e imparcial. Evalúa RESPUESTA A, B y C sin sesgo por extensión ni estilo. "
+        "Si hay evidencia [F1]..[Fn], contrasta y cita solo esas etiquetas. Usa exactamente: "
+        "### 🎯 Respuesta Única Veraz\n### 🔍 Auditoría y Contradicciones\n### 📊 Nivel de Consenso"
+        + (" Sé breve." if modo == "Conciso" else " Sé detallado.")
+    )
+    ctx = "\n".join(f"U:{h['pregunta']} -> {h['veredicto'][:300]}" for h in (hist or [])[-3:])
+    prompt = (f"HISTORIAL:\n{ctx}\n\n" if ctx else "") + f"CONSULTA: {q}\n\n{bloques}" + (f"\n\nEVIDENCIA WEB:\n{ev}" if ev else "")
+
+    ultimo_err = None
+    for intento in range(2):
+        try:
+            res = client.models.generate_content(
+                model="gemini-3.5-flash-lite",
+                contents=prompt,
+                config=types.GenerateContentConfig(system_instruction=sys_p, temperature=0.0)
+            )
+            if not res.text:
+                raise ValueError("NAOKO devolvió una respuesta vacía")
+            txt = re.sub(
+                r"(?:\*\*|\[)?\bRESPUESTA\s+([ABC])\b(\s*:)?(?:\*\*|\])?",
+                lambda m: f"**{mapa.get(m.group(1).upper(), m.group(0))}{m.group(2) or ''}**",
+                res.text,
+                flags=re.I
+            )
+            txt = re.sub(r"\b[Ll]a\s+(?=\*\*(?:MELCHIOR|BALTHASAR|CASPER)\b)", "", txt)
+            return {
+                "texto": txt,
+                "fuentes": fuentes,
+                "consultas_web": [(datos_web or {}).get("consulta")] if (datos_web or {}).get("consulta") else [],
+                "motores_web_ok": (datos_web or {}).get("motores_ok") or [],
+                "motores_web_error": (datos_web or {}).get("motores_error") or [],
+                "mapa_ciego": mapa,
+                "web_activa": not bool((datos_web or {}).get("omitida", True)),
+                "web_desactivada": datos_web is None,
+                "error_web": " | ".join((datos_web or {}).get("motores_error") or [])
+            }
+        except Exception as e:
+            ultimo_err = e
+            if _es_cuota_o_auth(e):
+                break
+            if intento == 0:
+                time.sleep(1.5)
+    raise RuntimeError(_err(ultimo_err))
+
+def mostrar_registro(turno):
+    fuentes = turno.get("fuentes") or []
+    if fuentes:
+        with st.expander(f"Fuentes web consultadas ({len(fuentes)})"):
+            for i, f in enumerate(fuentes, 1):
+                st.markdown(f"- **`[F{i}]`** [{f['titulo']}]({f['url']}) — *{f.get('origen', 'Web')}*")
+    elif turno.get("web_desactivada"):
+        st.caption("ℹ️ Búsqueda web desactivada.")
+
+    m, b, c = turno.get("melchior") or {}, turno.get("balthasar") or {}, turno.get("casper") or {}
+    estados_svg = {
+        "MELCHIOR": f"{'✅' if m.get('ok') else '❌'} {m.get('tiempo', '—')}s",
+        "BALTHASAR": f"{'✅' if b.get('ok') else '❌'} {b.get('tiempo', '—')}s",
+        "CASPER": f"{'✅' if c.get('ok') else '❌'} {c.get('tiempo', '—')}s",
+    }
+    etqs = [f"{n} {estados_svg[n]}" for n in ("MELCHIOR", "BALTHASAR", "CASPER")]
+    with st.expander(f"Registro de Deliberación | {' • '.join(etqs)}"):
+        st.markdown(tema_magi.render_triada_svg(estados_svg, compacta=True), unsafe_allow_html=True)
+        tabs = st.tabs(etqs)
+        for tab, d in zip(tabs, (m, b, c)):
+            with tab:
+                st.caption(f"Motor: `{d.get('modelo', '?')}`")
+                st.markdown(d.get("texto", ""))
+
+# --- Chat principal ---
+chat_act = st.session_state.chats[st.session_state.chat_actual]
+tema_magi.render_topbar(modo_profundidad, usar_web, st.session_state.tema)
+if not chat_act["mensajes"]:
+    tema_magi.render_empty_chat()
+
+for idx, turno in enumerate(chat_act["mensajes"]):
+    with st.chat_message("user", avatar="👤"):
+        if turno.get("fecha"):
+            st.caption(turno["fecha"])
+        st.markdown(turno["pregunta"])
+    with st.chat_message("assistant", avatar="⚖️"):
+        st.markdown(turno["veredicto"])
+        mostrar_registro(turno)
+        if idx == len(chat_act["mensajes"]) - 1:
+            m_t, b_t, c_t = turno.get("melchior") or {}, turno.get("balthasar") or {}, turno.get("casper") or {}
+            cols = st.columns(2 if not (m_t.get("ok") and b_t.get("ok") and c_t.get("ok")) else 1)
+            if len(cols) == 2 and cols[0].button("Reintentar 3/3", key=f"r_{idx}", use_container_width=True):
+                st.session_state.reintentar_texto = turno["pregunta"]
+                chat_act["mensajes"].pop()
+                st.session_state.chats, _ = guardar_historial_github(usuario, st.session_state.chats, id_editado=st.session_state.chat_actual)
+                registrar_evento_uso(usuario, {"tipo": "reintento"})
+                st.rerun()
+            if cols[-1].button("Re-auditar con web forzada", key=f"w_{idx}", use_container_width=True):
+                with st.spinner("Re-auditando..."):
+                    dw = buscar_web_independiente(turno["pregunta"], chat_act["mensajes"][:idx], True)
+                    rn = arbitrar_naoko(turno["pregunta"], m_t, b_t, c_t, modo_profundidad, chat_act["mensajes"][:idx], dw)
+                    turno.update({"veredicto": rn["texto"], "fuentes": rn["fuentes"], "mapa_ciego": rn["mapa_ciego"], "web_activa": rn["web_activa"], "web_desactivada": False})
+                    chat_act["actualizado_ts"] = time.time()
+                    st.session_state.chats, _ = guardar_historial_github(usuario, st.session_state.chats, id_editado=st.session_state.chat_actual)
+                    registrar_evento_uso(usuario, {"tipo": "reauditoria", "fuentes_web": len(rn["fuentes"])})
+                    st.rerun()
+
+q_in = st.chat_input("Escribe tu consulta para MAGI...")
+pregunta = st.session_state.reintentar_texto or q_in
+st.session_state.reintentar_texto = None
+
+if pregunta:
+    if not chat_act["mensajes"]:
+        chat_act["titulo"] = pregunta[:28] + ("..." if len(pregunta) > 28 else "")
+        chat_act["fecha"] = hora_actual()
+    gk, ork = st.secrets["GROQ_API_KEY"], st.secrets["OPENROUTER_API_KEY"]
+    if "modelos_balthasar" not in st.session_state:
+        try:
+            st.session_state.modelos_balthasar = [
+                m.id for m in OpenAI(api_key=gk, base_url="https://api.groq.com/openai/v1", timeout=6.0, max_retries=0).models.list().data
+                if not any(x in m.id.lower() for x in ("whisper", "tts", "guard", "gpt-oss"))
+            ][:2] or ["llama-3.3-70b-versatile"]
+        except Exception:
+            st.session_state.modelos_balthasar = ["llama-3.3-70b-versatile"]
+    if "modelos_casper" not in st.session_state:
+        try:
+            free = [
+                m["id"] for m in httpx.get("https://openrouter.ai/api/v1/models", headers={"Authorization": f"Bearer {ork}"}, timeout=5.0).json().get("data", [])
+                if m.get("id", "").endswith(":free") and (m.get("context_length") or 0) >= 8192 and not any(x in m["id"].lower() for x in ("embed", "vision", "-vl", "r1", "think"))
+            ]
+            random.shuffle(free)
+            st.session_state.modelos_casper = free[:5] + ["openrouter/free"]
+        except Exception:
+            st.session_state.modelos_casper = ["openrouter/free"]
+
+    mb, mc = st.session_state.modelos_balthasar, st.session_state.modelos_casper
+    fb_g = mb[1] if len(mb) > 1 and mb[1] != mb[0] else ("openai/gpt-oss-20b" if mb[0] != "openai/gpt-oss-20b" else None)
+    off = st.session_state.casper_offset
+    hist_c = list(chat_act["mensajes"])
+
+    with st.chat_message("user", avatar="👤"):
+        st.caption(hora_actual())
+        st.markdown(pregunta)
+    with st.chat_message("assistant", avatar="⚖️"):
+        box = st.empty()
+        est = {"MELCHIOR": "⏳ esperando", "BALTHASAR": "⏳ esperando", "CASPER": "⏳ esperando"} | ({"WEB": "⏳ buscando"} if usar_web else {})
+        box.markdown(tema_magi.render_panel_nodos(est), unsafe_allow_html=True)
+
+        res_map, dw, lim = {}, None, time.time() + LIMITE_GLOBAL_NODOS
+        ex = ThreadPoolExecutor(max_workers=4 if usar_web else 3)
+        try:
+            futs = {
+                ex.submit(consultar_melchior, gk, hist_c, pregunta, modo_profundidad): "MELCHIOR",
+                ex.submit(consultar_balthasar, gk, ork, hist_c, pregunta, mb, modo_profundidad): "BALTHASAR",
+                ex.submit(consultar_casper, gk, ork, hist_c, pregunta, mc, fb_g, modo_profundidad, off): "CASPER",
+            }
+            if usar_web:
+                futs[ex.submit(buscar_web_independiente, pregunta, hist_c, False)] = "WEB"
+            try:
+                for fu in as_completed(futs, timeout=max(0.1, lim - time.time())):
+                    nom = futs[fu]
+                    if nom == "WEB":
+                        try:
+                            dw = fu.result()
+                            est["WEB"] = f"🌐 {len(dw['fuentes'])} fuentes" if dw["fuentes"] else "⚠️ 0 fuentes"
+                        except Exception:
+                            dw = {"fuentes": []}
+                            est["WEB"] = "⚠️ error"
+                    else:
+                        try:
+                            r = fu.result()
+                        except Exception as e:
+                            r = {"texto": f"[ERR] {_err(e)}", "ok": False, "tiempo": LIMITE_GLOBAL_NODOS, "modelo": "?", "error_resumen": _err(e)}
+                        res_map[nom] = r
+                        est[nom] = f"{'✅' if r['ok'] else '❌'} {r['tiempo']}s"
+                    box.markdown(tema_magi.render_panel_nodos(est), unsafe_allow_html=True)
+            except FuturesTimeout:
+                pass
+            for nom in ("MELCHIOR", "BALTHASAR", "CASPER"):
+                res_map.setdefault(nom, {"texto": "[TIMEOUT]", "ok": False, "tiempo": LIMITE_GLOBAL_NODOS, "modelo": "?", "error_resumen": "Timeout"})
+        finally:
+            ex.shutdown(wait=False, cancel_futures=True)
+
+        rm, rb, rc = res_map["MELCHIOR"], res_map["BALTHASAR"], res_map["CASPER"]
+        if not rc["ok"] or "respaldo Groq" in rc.get("modelo", ""):
+            st.session_state.casper_offset = off + 1
+        for n, r in (("MELCHIOR", rm), ("BALTHASAR", rb), ("CASPER", rc)):
+            registrar_metrica(n, r["ok"], r["tiempo"])
+
+        with st.spinner("NAOKO auditando..."):
+            try:
+                rn = arbitrar_naoko(pregunta, rm, rb, rc, modo_profundidad, hist_c, dw)
+            except Exception as e:
+                rn = {"texto": f"❌ **Error en NAOKO:** {_err(e)}", "fuentes": [], "mapa_ciego": {}, "web_activa": False, "web_desactivada": not usar_web}
+
+        turno = {
+            "fecha": hora_actual(),
+            "fecha_iso": fecha_iso_actual(),
+            "pregunta": pregunta,
+            "veredicto": rn["texto"],
+            "modo": modo_profundidad,
+            "fuentes": rn["fuentes"],
+            "mapa_ciego": rn["mapa_ciego"],
+            "web_activa": rn["web_activa"],
+            "web_desactivada": rn["web_desactivada"],
+            "melchior": rm,
+            "balthasar": rb,
+            "casper": rc
+        }
+        chat_act["mensajes"].append(turno)
+        chat_act["actualizado_ts"] = time.time()
+        st.session_state.chats, _ = guardar_historial_github(usuario, st.session_state.chats, id_editado=st.session_state.chat_actual)
+        registrar_evento_uso(usuario, {
+            "tipo": "consulta",
+            "modo": modo_profundidad,
+            "consenso_3_3": bool(rm["ok"] and rb["ok"] and rc["ok"]),
+            "web_activa": bool(rn["web_activa"]),
+            "fuentes_web": len(rn["fuentes"]),
+            "nodos": {
+                "MELCHIOR": {"ok": rm["ok"], "tiempo": rm["tiempo"], "modelo": rm["modelo"]},
+                "BALTHASAR": {"ok": rb["ok"], "tiempo": rb["tiempo"], "modelo": rb["modelo"]},
+                "CASPER": {"ok": rc["ok"], "tiempo": rc["tiempo"], "modelo": rc["modelo"]}
+            }
+        })
+        st.session_state.pop("admin_cache", None)
+        st.rerun()
