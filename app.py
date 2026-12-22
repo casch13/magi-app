@@ -34,17 +34,47 @@ if "chats" not in st.session_state:
     }
     st.session_state.chat_actual = primer_id
 
+if "reintentar_texto" not in st.session_state:
+    st.session_state.reintentar_texto = None
+
 def crear_nuevo_chat():
     nuevo_id = str(uuid.uuid4())
     st.session_state.chats[nuevo_id] = {"titulo": "Nueva conversación", "mensajes": []}
     st.session_state.chat_actual = nuevo_id
 
-# Barra lateral con historial de chats
+def exportar_chat_md(chat):
+    lineas = [f"# MAGI - {chat['titulo']}\n"]
+    for i, m in enumerate(chat["mensajes"], 1):
+        lineas.append(f"## Consulta {i}\n**Usuario:** {m['pregunta']}\n")
+        lineas.append(f"### Veredicto de NAOKO\n{m['veredicto']}\n")
+        lineas.append("---\n")
+    return "\n".join(lineas)
+
+# Barra lateral: Controles, modo de profundidad e historial
 with st.sidebar:
     st.title("⚖️ MAGI")
     if st.button("➕ Nueva conversación", use_container_width=True, type="primary"):
         crear_nuevo_chat()
         st.rerun()
+
+    st.divider()
+    modo_profundidad = st.radio(
+        "Modo de respuesta:",
+        ["Conciso", "Detallado"],
+        index=0,
+        horizontal=True,
+        help="Conciso: ideal para lectura rápida y celular. Detallado: análisis profundo."
+    )
+
+    chat_para_exportar = st.session_state.chats[st.session_state.chat_actual]
+    if chat_para_exportar["mensajes"]:
+        st.download_button(
+            label="📥 Exportar chat (.md)",
+            data=exportar_chat_md(chat_para_exportar),
+            file_name=f"MAGI_{chat_para_exportar['titulo'][:20].replace(' ', '_')}.md",
+            mime="text/markdown",
+            use_container_width=True
+        )
 
     st.divider()
     st.caption("Conversaciones de esta sesión")
@@ -70,22 +100,24 @@ with st.sidebar:
                         st.session_state.chat_actual = list(st.session_state.chats.keys())[-1]
                     st.rerun()
 
-# 3. Perfiles de razonamiento MAGI
-PERFIL_MELCHIOR = (
-    "Eres MELCHIOR. Responde en español con enfoque científico, técnico y riguroso. "
-    "Prioriza precisión factual, datos concretos y explicaciones directas sin relleno."
-)
-PERFIL_BALTHASAR = (
-    "Eres BALTHASAR. Responde en español con enfoque práctico, estructurado y protector. "
-    "Prioriza claridad, pasos accionables, seguridad y evitar errores comunes."
-)
-PERFIL_CASPER = (
-    "Eres CASPER. Responde en español con enfoque crítico y analítico. "
-    "Prioriza detectar matices, excepciones, riesgos ocultos y perspectivas alternativas."
+# 3. Perfiles de razonamiento con formato estrictamente unificado
+REGLA_FORMATO = (
+    " REGLAS ESTRICTAS DE FORMATO: "
+    "1) PROHIBIDO saludar, presentarte o decir 'Hola, soy...'. "
+    "2) PROHIBIDO usar títulos grandes (# o ##). Usa solo negritas para subtítulos. "
+    "3) Usa exactamente esta estructura: "
+    "**Respuesta directa:** (2 a 3 líneas máximo) | "
+    "**Puntos clave:** (viñetas cortas y concretas) | "
+    "**Matiz crítico:** (1 o 2 líneas con el dato o advertencia más importante)."
 )
 
-def armar_mensajes(perfil, historial, pregunta_actual):
-    mensajes = [{"role": "system", "content": perfil}]
+PERFIL_MELCHIOR = "Eres MELCHIOR. Responde en español con enfoque científico, técnico y riguroso." + REGLA_FORMATO
+PERFIL_BALTHASAR = "Eres BALTHASAR. Responde en español con enfoque práctico, estructurado y protector." + REGLA_FORMATO
+PERFIL_CASPER = "Eres CASPER. Responde en español con enfoque crítico, detectando matices y excepciones." + REGLA_FORMATO
+
+def armar_mensajes(perfil, historial, pregunta_actual, modo):
+    extra_modo = " Sé muy breve y ve directo al grano." if modo == "Conciso" else " Desarrolla con buen nivel de detalle técnico."
+    mensajes = [{"role": "system", "content": perfil + extra_modo}]
     for m in historial[-4:]:
         mensajes.append({"role": "user", "content": m["pregunta"]})
         mensajes.append({"role": "assistant", "content": m["veredicto"]})
@@ -110,8 +142,9 @@ def obtener_modelo_balthasar():
             st.session_state.modelo_balthasar = "llama-3.3-70b-versatile"
     return st.session_state.modelo_balthasar
 
-# 4. Funciones de los 3 nodos (Timeout estricto 15s + 1 reintento, sin reintentos ocultos)
-def consultar_melchior(historial, pregunta):
+# 4. Funciones de los 3 nodos (Timeout 15s + 1 reintento + medición de tiempo)
+def consultar_melchior(historial, pregunta, modo):
+    inicio = time.time()
     ultimo_error = ""
     for intento in range(2):
         try:
@@ -123,16 +156,27 @@ def consultar_melchior(historial, pregunta):
             )
             res = client.chat.completions.create(
                 model="openai/gpt-oss-120b",
-                messages=armar_mensajes(PERFIL_MELCHIOR, historial, pregunta)
+                messages=armar_mensajes(PERFIL_MELCHIOR, historial, pregunta, modo)
             )
-            return res.choices[0].message.content
+            return {
+                "texto": res.choices[0].message.content,
+                "ok": True,
+                "tiempo": round(time.time() - inicio, 1),
+                "modelo": "openai/gpt-oss-120b"
+            }
         except Exception as e:
             ultimo_error = str(e)
             if intento == 0:
                 time.sleep(1)
-    return f"[ERROR EN MELCHIOR tras 2 intentos: {ultimo_error}]"
+    return {
+        "texto": f"[ERROR EN MELCHIOR tras 2 intentos: {ultimo_error}]",
+        "ok": False,
+        "tiempo": round(time.time() - inicio, 1),
+        "modelo": "openai/gpt-oss-120b"
+    }
 
-def consultar_balthasar(historial, pregunta, modelo_elegido):
+def consultar_balthasar(historial, pregunta, modelo_elegido, modo):
+    inicio = time.time()
     ultimo_error = ""
     for intento in range(2):
         try:
@@ -144,16 +188,27 @@ def consultar_balthasar(historial, pregunta, modelo_elegido):
             )
             res = client.chat.completions.create(
                 model=modelo_elegido,
-                messages=armar_mensajes(PERFIL_BALTHASAR, historial, pregunta)
+                messages=armar_mensajes(PERFIL_BALTHASAR, historial, pregunta, modo)
             )
-            return f"*(Modelo usado: `{modelo_elegido}`)*\n\n" + res.choices[0].message.content
+            return {
+                "texto": res.choices[0].message.content,
+                "ok": True,
+                "tiempo": round(time.time() - inicio, 1),
+                "modelo": modelo_elegido
+            }
         except Exception as e:
             ultimo_error = str(e)
             if intento == 0:
                 time.sleep(1)
-    return f"[ERROR EN BALTHASAR tras 2 intentos: {ultimo_error}]"
+    return {
+        "texto": f"[ERROR EN BALTHASAR tras 2 intentos: {ultimo_error}]",
+        "ok": False,
+        "tiempo": round(time.time() - inicio, 1),
+        "modelo": modelo_elegido
+    }
 
-def consultar_casper(historial, pregunta):
+def consultar_casper(historial, pregunta, modo):
+    inicio = time.time()
     ultimo_error = ""
     for intento in range(2):
         try:
@@ -165,35 +220,51 @@ def consultar_casper(historial, pregunta):
             )
             res = client.chat.completions.create(
                 model="openrouter/free",
-                messages=armar_mensajes(PERFIL_CASPER, historial, pregunta)
+                messages=armar_mensajes(PERFIL_CASPER, historial, pregunta, modo)
             )
-            return res.choices[0].message.content
+            return {
+                "texto": res.choices[0].message.content,
+                "ok": True,
+                "tiempo": round(time.time() - inicio, 1),
+                "modelo": "openrouter/free"
+            }
         except Exception as e:
             ultimo_error = str(e)
             if intento == 0:
                 time.sleep(1)
-    return f"[ERROR EN CASPER tras 2 intentos: {ultimo_error}]"
+    return {
+        "texto": f"[ERROR EN CASPER tras 2 intentos: {ultimo_error}]",
+        "ok": False,
+        "tiempo": round(time.time() - inicio, 1),
+        "modelo": "openrouter/free"
+    }
 
 # 5. Función del Juez (NAOKO / Gemini) con búsqueda web y reintentos
-def arbitrar_naoko(pregunta, r_melchior, r_balthasar, r_casper):
+def arbitrar_naoko(pregunta, r_m, r_b, r_c, modo):
     client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
+    instruccion_ext = (
+        "Mantén el veredicto breve, escaneable y directo."
+        if modo == "Conciso"
+        else "Entrega un veredicto completo, bien fundamentado y detallado."
+    )
     prompt_juez = f"""
     Eres NAOKO, el núcleo auditor e integrador de MAGI.
     Tu trabajo es analizar 3 respuestas independientes a una misma consulta, detectar contradicciones o alucinaciones y entregar una única respuesta veraz.
     Cuando menciones a los nodos, llámalos exactamente MELCHIOR, BALTHASAR y CASPER (sin números).
     Si hay contradicciones en datos factuales o actuales, usa Google Search para verificar quién tiene la razón.
+    {instruccion_ext}
 
     CONSULTA ORIGINAL:
     {pregunta}
 
-    --- RESPUESTA MELCHIOR (Enfoque científico/técnico) ---
-    {r_melchior}
+    --- RESPUESTA MELCHIOR (Científico) ---
+    {r_m['texto']}
 
-    --- RESPUESTA BALTHASAR (Enfoque práctico/estructurado) ---
-    {r_balthasar}
+    --- RESPUESTA BALTHASAR (Práctico) ---
+    {r_b['texto']}
 
-    --- RESPUESTA CASPER (Enfoque crítico/matices) ---
-    {r_casper}
+    --- RESPUESTA CASPER (Crítico) ---
+    {r_c['texto']}
 
     Entrega tu veredicto usando exactamente estas 3 secciones:
     ### 🎯 Respuesta Única Veraz
@@ -229,30 +300,50 @@ def arbitrar_naoko(pregunta, r_melchior, r_balthasar, r_casper):
                 time.sleep(2)
     raise ultimo_error
 
+# Función auxiliar para dibujar el registro en pestañas limpias
+def mostrar_registro_deliberacion(turno):
+    m, b, c = turno["melchior"], turno["balthasar"], turno["casper"]
+    etq_m = f"MELCHIOR {'✅' if m['ok'] else '❌'} {m['tiempo']}s"
+    etq_b = f"BALTHASAR {'✅' if b['ok'] else '❌'} {b['tiempo']}s"
+    etq_c = f"CASPER {'✅' if c['ok'] else '❌'} {c['tiempo']}s"
+
+    with st.expander(f"📂 Registro de Deliberación ({etq_m} | {etq_b} | {etq_c})"):
+        tab1, tab2, tab3 = st.tabs([etq_m, etq_b, etq_c])
+        with tab1:
+            st.caption(f"Motor: `{m['modelo']}` • Enfoque científico")
+            st.markdown(m["texto"])
+        with tab2:
+            st.caption(f"Motor: `{b['modelo']}` • Enfoque práctico")
+            st.markdown(b["texto"])
+        with tab3:
+            st.caption(f"Motor: `{c['modelo']}` • Enfoque crítico")
+            st.markdown(c["texto"])
+
 # 6. Interfaz principal del chat activo
 chat_activo = st.session_state.chats[st.session_state.chat_actual]
-st.caption("MELCHIOR (Científico) • BALTHASAR (Práctico) • CASPER (Crítico) → Juez: NAOKO (Gemini + Web)")
+st.caption(f"MELCHIOR (Científico) • BALTHASAR (Práctico) • CASPER (Crítico) → Juez: NAOKO (Gemini + Web) • Modo: **{modo_profundidad}**")
 
 # Mostrar historial del chat actual
-for turno in chat_activo["mensajes"]:
+for idx, turno in enumerate(chat_activo["mensajes"]):
     with st.chat_message("user"):
         st.markdown(turno["pregunta"])
     with st.chat_message("assistant", avatar="⚖️"):
         st.markdown(turno["veredicto"])
-        with st.expander("📂 Registro de Deliberación (MELCHIOR / BALTHASAR / CASPER)"):
-            c1, c2, c3 = st.columns(3)
-            with c1:
-                st.markdown("**MELCHIOR**")
-                st.markdown(turno["melchior"])
-            with c2:
-                st.markdown("**BALTHASAR**")
-                st.markdown(turno["balthasar"])
-            with c3:
-                st.markdown("**CASPER**")
-                st.markdown(turno["casper"])
+        mostrar_registro_deliberacion(turno)
+
+        # Botón de reintento rápido solo si algún nodo falló en el último mensaje
+        hubo_fallo = not (turno["melchior"]["ok"] and turno["balthasar"]["ok"] and turno["casper"]["ok"])
+        if hubo_fallo and idx == len(chat_activo["mensajes"]) - 1:
+            if st.button("🔄 Reintentar consulta para buscar 3/3", key=f"retry_{idx}"):
+                st.session_state.reintentar_texto = turno["pregunta"]
+                chat_activo["mensajes"].pop()
+                st.rerun()
 
 # Entrada de chat (envía directo con Enter o botón)
-pregunta = st.chat_input("Escribe tu consulta para MAGI...")
+pregunta_usuario = st.chat_input("Escribe tu consulta para MAGI...")
+pregunta = st.session_state.reintentar_texto or pregunta_usuario
+if st.session_state.reintentar_texto:
+    st.session_state.reintentar_texto = None
 
 if pregunta:
     if len(chat_activo["mensajes"]) == 0:
@@ -266,9 +357,9 @@ if pregunta:
     with st.chat_message("assistant", avatar="⚖️"):
         with st.spinner("Consultando a MELCHIOR, BALTHASAR y CASPER en paralelo..."):
             with ThreadPoolExecutor() as executor:
-                f1 = executor.submit(consultar_melchior, chat_activo["mensajes"], pregunta)
-                f2 = executor.submit(consultar_balthasar, chat_activo["mensajes"], pregunta, modelo_b)
-                f3 = executor.submit(consultar_casper, chat_activo["mensajes"], pregunta)
+                f1 = executor.submit(consultar_melchior, chat_activo["mensajes"], pregunta, modo_profundidad)
+                f2 = executor.submit(consultar_balthasar, chat_activo["mensajes"], pregunta, modelo_b, modo_profundidad)
+                f3 = executor.submit(consultar_casper, chat_activo["mensajes"], pregunta, modo_profundidad)
 
                 r_melchior = f1.result()
                 r_balthasar = f2.result()
@@ -276,28 +367,16 @@ if pregunta:
 
         with st.spinner("NAOKO está auditando las respuestas y verificando datos..."):
             try:
-                veredicto = arbitrar_naoko(pregunta, r_melchior, r_balthasar, r_casper)
+                veredicto = arbitrar_naoko(pregunta, r_melchior, r_balthasar, r_casper, modo_profundidad)
             except Exception as e:
                 veredicto = f"❌ **Error en NAOKO (Gemini):** {e}"
 
-        st.markdown(veredicto)
-        with st.expander("📂 Registro de Deliberación (MELCHIOR / BALTHASAR / CASPER)"):
-            c1, c2, c3 = st.columns(3)
-            with c1:
-                st.markdown("**MELCHIOR**")
-                st.markdown(r_melchior)
-            with c2:
-                st.markdown("**BALTHASAR**")
-                st.markdown(r_balthasar)
-            with c3:
-                st.markdown("**CASPER**")
-                st.markdown(r_casper)
-
-    chat_activo["mensajes"].append({
-        "pregunta": pregunta,
-        "veredicto": veredicto,
-        "melchior": r_melchior,
-        "balthasar": r_balthasar,
-        "casper": r_casper
-    })
-    st.rerun()
+        nuevo_turno = {
+            "pregunta": pregunta,
+            "veredicto": veredicto,
+            "melchior": r_melchior,
+            "balthasar": r_balthasar,
+            "casper": r_casper
+        }
+        chat_activo["mensajes"].append(nuevo_turno)
+        st.rerun()
