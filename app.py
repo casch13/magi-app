@@ -1,4 +1,5 @@
 import streamlit as st
+import httpx
 from concurrent.futures import ThreadPoolExecutor
 from google import genai
 from openai import OpenAI
@@ -44,18 +45,23 @@ def consultar_melchior(pregunta):
 
 def consultar_balthasar(pregunta):
     try:
-        client = OpenAI(
-            api_key=st.secrets["GITHUB_TOKEN"],
-            base_url="https://models.github.ai/inference"
-        )
-        res = client.chat.completions.create(
-            model="openai/gpt-4o-mini",
-            messages=[
+        url = "https://models.github.ai/inference/chat/completions"
+        headers = {
+            "Authorization": f"Bearer {st.secrets['GITHUB_TOKEN']}",
+            "Content-Type": "application/json",
+            "Accept": "application/vnd.github+json"
+        }
+        payload = {
+            "model": "openai/gpt-4o-mini",
+            "messages": [
                 {"role": "system", "content": INSTRUCCION_NODO},
                 {"role": "user", "content": pregunta}
             ]
-        )
-        return res.choices[0].message.content
+        }
+        r = httpx.post(url, headers=headers, json=payload, timeout=30.0)
+        if r.status_code != 200:
+            return f"[ERROR EN BALTHASAR-2: HTTP {r.status_code} - {r.text[:200]}]"
+        return r.json()["choices"][0]["message"]["content"]
     except Exception as e:
         return f"[ERROR EN BALTHASAR-2: {e}]"
 
