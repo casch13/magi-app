@@ -51,12 +51,6 @@ MAX_TOKENS_DETALLADO = 2600
 
 MODELOS_NAOKO = ("gemini-3.5-flash-lite", "gemini-2.5-flash")
 
-CONSULTAS_RAPIDAS = (
-    ("Comparar opciones", "Compara pros, contras y casos de uso entre dos alternativas técnicas actuales."),
-    ("Verificar dato actual", "Verifica con evidencia reciente el estado y los datos clave de este tema."),
-    ("Resumen técnico", "Resume de forma precisa los fundamentos, riesgos y limitaciones de este sistema."),
-)
-
 REGION_DDG = "cl-es"
 IDIOMA_NOTICIAS = "es-419"
 PAIS_NOTICIAS = "CL"
@@ -728,12 +722,24 @@ with st.sidebar:
                     st.caption(f"**{nom}**: {round(m['ok'] / m['total'] * 100)}% • ~{round(m['suma_tiempo'] / m['total'], 1)}s")
     st.divider()
     st.caption("HISTORIAL SINCRONIZADO")
-    filtro_hist = st.text_input(
-        "Buscar chat",
-        placeholder="Filtrar por título...",
-        key="buscar_historial",
-        label_visibility="collapsed",
-    ).strip().lower()
+    col_busq, col_limp = st.columns([7, 2], gap="small", vertical_alignment="center")
+    with col_busq:
+        filtro_hist = st.text_input(
+            "Buscar chat",
+            placeholder="Filtrar por título...",
+            key="buscar_historial",
+            label_visibility="collapsed",
+        ).strip().lower()
+    with col_limp:
+        if st.button(
+            "✕",
+            key="btn_limpiar_busqueda",
+            help="Limpiar búsqueda",
+            use_container_width=True,
+            disabled=not bool(st.session_state.get("buscar_historial")),
+            on_click=lambda: st.session_state.__setitem__("buscar_historial", ""),
+        ):
+            pass
     items_hist = list(st.session_state.chats.items())[::-1]
     if filtro_hist:
         items_hist = [
@@ -1013,13 +1019,8 @@ def mostrar_registro(turno):
 # --- Chat principal ---
 chat_act = st.session_state.chats[st.session_state.chat_actual]
 tema_magi.render_topbar(modo_profundidad, usar_web, st.session_state.tema)
-consulta_rapida = None
 if not chat_act["mensajes"]:
     tema_magi.render_empty_chat()
-    cols_qr = st.columns(len(CONSULTAS_RAPIDAS))
-    for col_q, (etq_q, prompt_q) in zip(cols_qr, CONSULTAS_RAPIDAS):
-        if col_q.button(etq_q, key=f"qr_{etq_q}", use_container_width=True):
-            consulta_rapida = prompt_q
 
 for idx, turno in enumerate(chat_act["mensajes"]):
     with st.chat_message("user", avatar="👤"):
@@ -1063,7 +1064,7 @@ for idx, turno in enumerate(chat_act["mensajes"]):
                     st.rerun()
 
 q_in = st.chat_input("Escribe tu consulta para MAGI...")
-pregunta = st.session_state.reintentar_texto or consulta_rapida or q_in
+pregunta = st.session_state.reintentar_texto or q_in
 st.session_state.reintentar_texto = None
 
 if pregunta:
