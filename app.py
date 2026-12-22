@@ -835,12 +835,32 @@ def arbitrar_naoko(q, rm, rb, rc, modo, hist=None, datos_web=None):
 
 def mostrar_registro(turno):
     fuentes = turno.get("fuentes") or []
+    consultas = turno.get("consultas_web") or []
+    motores_ok = turno.get("motores_web_ok") or []
+    motores_err = turno.get("motores_web_error") or []
+
     if fuentes:
         with st.expander(f"Fuentes web consultadas ({len(fuentes)})"):
+            meta = []
+            if consultas:
+                meta.append("Búsqueda: " + " • ".join(f"`{q}`" for q in consultas))
+            if motores_ok:
+                meta.append("Motores activos: " + ", ".join(motores_ok))
+            if meta:
+                st.caption(" | ".join(meta))
+            if motores_err:
+                st.caption("Avisos: " + " • ".join(motores_err))
             for i, f in enumerate(fuentes, 1):
-                st.markdown(f"- **`[F{i}]`** [{f['titulo']}]({f['url']}) — *{f.get('origen', 'Web')}*")
+                etq = [x for x in (f.get("origen"), f.get("fecha")) if x]
+                suf = f" — *{', '.join(etq)}*" if etq else ""
+                st.markdown(f"- **`[F{i}]`** [{f['titulo']}]({f['url']}){suf}")
+                if f.get("snippet"):
+                    st.caption(f["snippet"])
     elif turno.get("web_desactivada"):
         st.caption("ℹ️ Búsqueda web desactivada.")
+    elif turno.get("web_activa") is True:
+        det = f" — {' • '.join(motores_err)}" if motores_err else ""
+        st.caption(f"ℹ️ Se consultó la web pero no se obtuvieron fuentes relevantes{det}.")
 
     m, b, c = turno.get("melchior") or {}, turno.get("balthasar") or {}, turno.get("casper") or {}
     estados_svg = {
@@ -851,10 +871,15 @@ def mostrar_registro(turno):
     etqs = [f"{n} {estados_svg[n]}" for n in ("MELCHIOR", "BALTHASAR", "CASPER")]
     with st.expander(f"Registro de Deliberación | {' • '.join(etqs)}"):
         st.markdown(tema_magi.render_triada_svg(estados_svg, compacta=True), unsafe_allow_html=True)
+        mapa = turno.get("mapa_ciego")
+        if mapa:
+            st.caption("Orden ciego NAOKO: " + " • ".join(f"**{k}** → {v}" for k, v in sorted(mapa.items())))
         tabs = st.tabs(etqs)
         for tab, d in zip(tabs, (m, b, c)):
             with tab:
                 st.caption(f"Motor: `{d.get('modelo', '?')}`")
+                if d.get("detalle_intentos") and len(d["detalle_intentos"]) > 1:
+                    st.caption("Intentos: " + " → ".join(d["detalle_intentos"]))
                 st.markdown(d.get("texto", ""))
 
 # --- Chat principal ---
@@ -884,7 +909,17 @@ for idx, turno in enumerate(chat_act["mensajes"]):
                 with st.spinner("Re-auditando..."):
                     dw = buscar_web_independiente(turno["pregunta"], chat_act["mensajes"][:idx], True)
                     rn = arbitrar_naoko(turno["pregunta"], m_t, b_t, c_t, modo_profundidad, chat_act["mensajes"][:idx], dw)
-                    turno.update({"veredicto": rn["texto"], "fuentes": rn["fuentes"], "mapa_ciego": rn["mapa_ciego"], "web_activa": rn["web_activa"], "web_desactivada": False})
+                    turno.update({
+                        "veredicto": rn["texto"],
+                        "fuentes": rn["fuentes"],
+                        "consultas_web": rn.get("consultas_web") or [],
+                        "motores_web_ok": rn.get("motores_web_ok") or [],
+                        "motores_web_error": rn.get("motores_web_error") or [],
+                        "mapa_ciego": rn["mapa_ciego"],
+                        "web_activa": rn["web_activa"],
+                        "web_desactivada": False,
+                        "error_web": rn.get("error_web", "")
+                    })
                     chat_act["actualizado_ts"] = time.time()
                     st.session_state.chats, _ = guardar_historial_github(usuario, st.session_state.chats, id_editado=st.session_state.chat_actual)
                     registrar_evento_uso(usuario, {"tipo": "reauditoria", "fuentes_web": len(rn["fuentes"])})
@@ -985,9 +1020,13 @@ if pregunta:
             "veredicto": rn["texto"],
             "modo": modo_profundidad,
             "fuentes": rn["fuentes"],
+            "consultas_web": rn.get("consultas_web") or [],
+            "motores_web_ok": rn.get("motores_web_ok") or [],
+            "motores_web_error": rn.get("motores_web_error") or [],
             "mapa_ciego": rn["mapa_ciego"],
             "web_activa": rn["web_activa"],
             "web_desactivada": rn["web_desactivada"],
+            "error_web": rn.get("error_web", ""),
             "melchior": rm,
             "balthasar": rb,
             "casper": rc
