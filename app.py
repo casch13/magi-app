@@ -226,12 +226,13 @@ def exportar_chat_md(chat):
     lineas = [f"# MAGI - {chat['titulo']} ({chat.get('fecha', '')})\n"]
     for i, m in enumerate(chat["mensajes"], 1):
         fecha_m = f" [{m.get('fecha', '')}]" if m.get("fecha") else ""
-        lineas.append(f"## Consulta {i}{fecha_m}\n**Usuario:** {m['pregunta']}\n")
+        enfoque_m = m.get("enfoque", "MAGI")
+        lineas.append(f"## Consulta {i}{fecha_m} (Enfoque: {enfoque_m})\n**Usuario:** {m['pregunta']}\n")
         lineas.append(f"### Veredicto de NAOKO\n{m['veredicto']}\n")
         lineas.append("---\n")
     return "\n".join(lineas)
 
-# 2. Barra lateral: Usuario, sincronización, modo, métricas e historial
+# 2. Barra lateral: Usuario, sincronización, modos, métricas e historial
 with st.sidebar:
     st.title("⚖️ MAGI")
     st.caption(f"👤 Sesión: **{usuario}**")
@@ -259,6 +260,16 @@ with st.sidebar:
         index=0,
         horizontal=True,
         help="Conciso: ideal para lectura rápida y celular. Detallado: análisis profundo."
+    )
+    modo_enfoque = st.radio(
+        "Enfoque de deliberación:",
+        ["Neutro", "MAGI"],
+        index=1,
+        horizontal=True,
+        help=(
+            "Neutro: los 3 nodos reciben la misma instrucción objetiva (veredicto sobrio y directo). "
+            "MAGI: perfiles científico, práctico y crítico con rúbrica compensada (veredicto más natural y matizado)."
+        )
     )
 
     chat_para_exportar = st.session_state.chats[st.session_state.chat_actual]
@@ -333,9 +344,23 @@ REGLA_FORMATO = (
     "**Matiz crítico:** (1 o 2 líneas con el dato o advertencia más importante)."
 )
 
+PERFIL_NEUTRO = (
+    "Responde en español de manera neutral, objetiva, precisa y bien fundamentada, "
+    "sin adoptar ningún personaje ni sesgo de estilo." + REGLA_FORMATO
+)
 PERFIL_MELCHIOR = "Eres MELCHIOR. Responde en español con enfoque científico, técnico y riguroso." + REGLA_FORMATO
 PERFIL_BALTHASAR = "Eres BALTHASAR. Responde en español con enfoque práctico, estructurado y protector." + REGLA_FORMATO
 PERFIL_CASPER = "Eres CASPER. Responde en español con enfoque crítico, detectando matices y excepciones." + REGLA_FORMATO
+
+def obtener_perfil(nombre_nodo, enfoque):
+    if enfoque == "Neutro":
+        return PERFIL_NEUTRO
+    mapa = {
+        "MELCHIOR": PERFIL_MELCHIOR,
+        "BALTHASAR": PERFIL_BALTHASAR,
+        "CASPER": PERFIL_CASPER
+    }
+    return mapa.get(nombre_nodo, PERFIL_NEUTRO)
 
 def armar_mensajes(perfil, historial, pregunta_actual, modo):
     extra_modo = " Sé muy breve y ve directo al grano." if modo == "Conciso" else " Desarrolla con buen nivel de detalle técnico."
@@ -404,10 +429,11 @@ def obtener_modelos_casper(openrouter_key):
     return st.session_state.modelos_casper
 
 # 4. Funciones de los 3 nodos (corte real por reloj + fallback inteligente, sin st.secrets)
-def consultar_melchior(groq_key, historial, pregunta, modo):
+def consultar_melchior(groq_key, historial, pregunta, modo, enfoque):
     inicio = time.time()
     modelos_intento = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
     max_tok = _max_tokens_por_modo(modo)
+    perfil = obtener_perfil("MELCHIOR", enfoque)
     ultimo_error = ""
     modelo_final = modelos_intento[0]
     detalle_intentos = []
@@ -424,7 +450,7 @@ def consultar_melchior(groq_key, historial, pregunta, modo):
                 )
                 return client.chat.completions.create(
                     model=mod,
-                    messages=armar_mensajes(PERFIL_MELCHIOR, historial, pregunta, modo),
+                    messages=armar_mensajes(perfil, historial, pregunta, modo),
                     max_tokens=max_tok
                 )
 
@@ -455,9 +481,10 @@ def consultar_melchior(groq_key, historial, pregunta, modo):
         "detalle_intentos": detalle_intentos
     }
 
-def consultar_balthasar(groq_key, openrouter_key, historial, pregunta, modelos_groq, modo):
+def consultar_balthasar(groq_key, openrouter_key, historial, pregunta, modelos_groq, modo, enfoque):
     inicio = time.time()
     max_tok = _max_tokens_por_modo(modo)
+    perfil = obtener_perfil("BALTHASAR", enfoque)
     ultimo_error = ""
     modelo_final = modelos_groq[0]
     detalle_intentos = []
@@ -488,7 +515,7 @@ def consultar_balthasar(groq_key, openrouter_key, historial, pregunta, modelos_g
                 )
                 return client.chat.completions.create(
                     model=mod,
-                    messages=armar_mensajes(PERFIL_BALTHASAR, historial, pregunta, modo),
+                    messages=armar_mensajes(perfil, historial, pregunta, modo),
                     max_tokens=max_tok
                 )
 
@@ -520,9 +547,10 @@ def consultar_balthasar(groq_key, openrouter_key, historial, pregunta, modelos_g
         "detalle_intentos": detalle_intentos
     }
 
-def consultar_casper(groq_key, openrouter_key, historial, pregunta, modelos_or, modelo_respaldo_groq, modo, offset=0):
+def consultar_casper(groq_key, openrouter_key, historial, pregunta, modelos_or, modelo_respaldo_groq, modo, enfoque, offset=0):
     inicio = time.time()
     max_tok = _max_tokens_por_modo(modo)
+    perfil = obtener_perfil("CASPER", enfoque)
     ultimo_error = ""
     detalle_intentos = []
 
@@ -557,7 +585,7 @@ def consultar_casper(groq_key, openrouter_key, historial, pregunta, modelos_or, 
                 )
                 return client.chat.completions.create(
                     model=mod,
-                    messages=armar_mensajes(PERFIL_CASPER, historial, pregunta, modo),
+                    messages=armar_mensajes(perfil, historial, pregunta, modo),
                     max_tokens=max_tok
                 )
 
@@ -590,7 +618,7 @@ def consultar_casper(groq_key, openrouter_key, historial, pregunta, modelos_or, 
         "detalle_intentos": detalle_intentos
     }
 
-# 5. Función del Juez (NAOKO / Gemini) a ciegas, con historial y fuentes web
+# 5. Función del Juez (NAOKO / Gemini) a ciegas, con historial, enfoque alternable y fuentes web
 def _texto_para_juez(r, etiqueta):
     if r.get("ok"):
         return re.sub(
@@ -616,7 +644,7 @@ def _restaurar_nombres(texto, mapa_ciego):
         flags=re.IGNORECASE
     )
     resultado = re.sub(
-        r"\b[Ll]a\s+(?=\*\*(?:MELCHIOR|BALTHASAR|CASPER)\*\*)",
+        r"\b[Ll]a\s+(?=\*\*(?:MELCHIOR|BALTHASAR|CASPER)\b)",
         "",
         resultado
     )
@@ -647,7 +675,7 @@ def _extraer_fuentes(res):
         pass
     return fuentes, consultas
 
-def arbitrar_naoko(pregunta, r_m, r_b, r_c, modo, historial=None, forzar_web=False):
+def arbitrar_naoko(pregunta, r_m, r_b, r_c, modo, enfoque="MAGI", historial=None, forzar_web=False):
     client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
 
     pares = [("MELCHIOR", r_m), ("BALTHASAR", r_b), ("CASPER", r_c)]
@@ -682,15 +710,31 @@ def arbitrar_naoko(pregunta, r_m, r_b, r_c, modo, historial=None, forzar_web=Fal
         )
     )
 
+    if enfoque == "Neutro":
+        temperatura = 0.0
+        regla_enfoque = (
+            "Criterio y tono (Modo Neutro): evalúa con rigor estrictamente factual y analítico. "
+            "Redacta el veredicto en un tono sobrio, directo, neutral e impersonal, sin otorgar ventaja por estilo ni extensión."
+        )
+    else:
+        temperatura = 0.25
+        regla_enfoque = (
+            "Criterio y tono (Modo MAGI - compensación de imparcialidad): las tres propuestas pueden adoptar ángulos "
+            "distintos (técnico, práctico o crítico); una advertencia, excepción o matiz práctico/humano tiene exactamente "
+            "el mismo peso de auditoría que una explicación técnica o formal. Redacta el veredicto final con tono claro, "
+            "natural, fluido y cercano, sin perder precisión factual ni sonar robótico."
+        )
+
     system_prompt = f"""Eres NAOKO, un núcleo árbitro imparcial e integrador.
 Evalúas tres respuestas anónimas (RESPUESTA A, RESPUESTA B y RESPUESTA C) sin conocer su origen.
 Rúbrica de objetividad:
 1) Prioriza exactitud factual, lógica interna y vigencia por sobre extensión, tono seguro, tablas o estilo.
 2) No asumas que la mayoría tiene la razón si existe evidencia verificable en contrario.
-3) {regla_web}
-4) No inventes datos sin respaldo de las respuestas o de la búsqueda web. Si todas comparten un error evidente contradicho por búsqueda o hechos establecidos, corrígelo indicando 'Corrección verificada por NAOKO'.
-5) Al citar cada propuesta usa exactamente RESPUESTA A, RESPUESTA B o RESPUESTA C, sin el artículo "la" (ej. "ausencia de RESPUESTA A").
-6) {instruccion_ext}
+3) {regla_enfoque}
+4) {regla_web}
+5) No inventes datos sin respaldo de las respuestas o de la búsqueda web. Si todas comparten un error evidente contradicho por búsqueda o hechos establecidos, corrígelo indicando 'Corrección verificada por NAOKO'.
+6) Al citar cada propuesta usa exactamente RESPUESTA A, RESPUESTA B o RESPUESTA C, sin el artículo "la" (ej. "ausencia de RESPUESTA A").
+7) {instruccion_ext}
 
 Entrega tu veredicto usando exactamente estas 3 secciones:
 ### 🎯 Respuesta Única Veraz
@@ -706,18 +750,17 @@ Entrega tu veredicto usando exactamente estas 3 secciones:
 
     config_web = types.GenerateContentConfig(
         system_instruction=system_prompt,
-        temperature=0.1,
+        temperature=temperatura,
         tools=[types.Tool(google_search=types.GoogleSearch())]
     )
     config_sin_web = types.GenerateContentConfig(
         system_instruction=system_prompt,
-        temperature=0.1
+        temperature=temperatura
     )
 
     ultimo_error = None
     error_web = ""
 
-    # Primero intenta con búsqueda web (con 1 reintento solo si el fallo es temporal)
     for intento in range(2):
         try:
             res = client.models.generate_content(
@@ -748,7 +791,6 @@ Entrega tu veredicto usando exactamente estas 3 secciones:
     if forzar_web:
         raise ultimo_error
 
-    # Respaldo sin búsqueda web si Google Search falló
     for intento in range(2):
         try:
             res = client.models.generate_content(
@@ -791,24 +833,32 @@ def mostrar_registro_deliberacion(turno):
     etq_b = f"BALTHASAR {'✅' if b['ok'] else '❌'} {b['tiempo']}s"
     etq_c = f"CASPER {'✅' if c['ok'] else '❌'} {c['tiempo']}s"
 
+    enfoque_nodos = turno.get("enfoque", "MAGI")
+    enfoque_juez = turno.get("enfoque_juez", enfoque_nodos)
+    etq_n_m = "Enfoque neutro" if enfoque_nodos == "Neutro" else "Enfoque científico"
+    etq_n_b = "Enfoque neutro" if enfoque_nodos == "Neutro" else "Enfoque práctico"
+    etq_n_c = "Enfoque neutro" if enfoque_nodos == "Neutro" else "Enfoque crítico"
+
     with st.expander(f"📂 Registro de Deliberación ({etq_m} | {etq_b} | {etq_c})"):
         mapa = turno.get("mapa_ciego")
+        meta = f"Enfoque nodos: **{enfoque_nodos}** • Rúbrica NAOKO: **{enfoque_juez}**"
         if mapa:
             leyenda = " • ".join(f"**{k}** → {v}" for k, v in sorted(mapa.items()))
-            st.caption(f"Orden ciego evaluado por NAOKO: {leyenda}")
+            meta += f" • Orden ciego: {leyenda}"
+        st.caption(meta)
         tab1, tab2, tab3 = st.tabs([etq_m, etq_b, etq_c])
         with tab1:
-            st.caption(f"Motor: `{m['modelo']}` • Enfoque científico")
+            st.caption(f"Motor: `{m['modelo']}` • {etq_n_m}")
             if m.get("detalle_intentos") and len(m["detalle_intentos"]) > 1:
                 st.caption("Intentos: " + " → ".join(m["detalle_intentos"]))
             st.markdown(m["texto"])
         with tab2:
-            st.caption(f"Motor: `{b['modelo']}` • Enfoque práctico")
+            st.caption(f"Motor: `{b['modelo']}` • {etq_n_b}")
             if b.get("detalle_intentos") and len(b["detalle_intentos"]) > 1:
                 st.caption("Intentos: " + " → ".join(b["detalle_intentos"]))
             st.markdown(b["texto"])
         with tab3:
-            st.caption(f"Motor: `{c['modelo']}` • Enfoque crítico")
+            st.caption(f"Motor: `{c['modelo']}` • {etq_n_c}")
             if c.get("detalle_intentos") and len(c["detalle_intentos"]) > 1:
                 st.caption("Intentos: " + " → ".join(c["detalle_intentos"]))
             st.markdown(c["texto"])
@@ -816,7 +866,12 @@ def mostrar_registro_deliberacion(turno):
 # 6. Interfaz principal del chat activo
 chat_id = st.session_state.chat_actual
 chat_activo = st.session_state.chats[chat_id]
-st.caption(f"MELCHIOR (Científico) • BALTHASAR (Práctico) • CASPER (Crítico) → Juez: NAOKO (Ciego + Web) • Modo: **{modo_profundidad}**")
+resumen_nodos = (
+    "MELCHIOR • BALTHASAR • CASPER (Prompts neutros)"
+    if modo_enfoque == "Neutro"
+    else "MELCHIOR (Científico) • BALTHASAR (Práctico) • CASPER (Crítico)"
+)
+st.caption(f"{resumen_nodos} → Juez: NAOKO (Ciego + Web) • **{modo_profundidad}** • **{modo_enfoque}**")
 
 for idx, turno in enumerate(chat_activo["mensajes"]):
     with st.chat_message("user"):
@@ -831,7 +886,7 @@ for idx, turno in enumerate(chat_activo["mensajes"]):
             hubo_fallo = not (turno["melchior"]["ok"] and turno["balthasar"]["ok"] and turno["casper"]["ok"])
 
             def ejecutar_reauditoria():
-                with st.spinner("NAOKO está re-evaluando con búsqueda web obligatoria..."):
+                with st.spinner(f"NAOKO está re-evaluando (modo {modo_enfoque}) con búsqueda web obligatoria..."):
                     try:
                         res_n = arbitrar_naoko(
                             turno["pregunta"],
@@ -839,6 +894,7 @@ for idx, turno in enumerate(chat_activo["mensajes"]):
                             turno["balthasar"],
                             turno["casper"],
                             modo_profundidad,
+                            enfoque=modo_enfoque,
                             historial=chat_activo["mensajes"][:idx],
                             forzar_web=True
                         )
@@ -848,6 +904,7 @@ for idx, turno in enumerate(chat_activo["mensajes"]):
                         turno["mapa_ciego"] = res_n["mapa_ciego"]
                         turno["web_activa"] = res_n["web_activa"]
                         turno["error_web"] = res_n.get("error_web", "")
+                        turno["enfoque_juez"] = modo_enfoque
                         chat_activo["actualizado_ts"] = time.time()
                         chats_sync, err_save = guardar_historial_github(
                             usuario, st.session_state.chats, id_editado=chat_id
@@ -891,7 +948,6 @@ if pregunta:
         chat_activo["titulo"] = pregunta[:28] + ("..." if len(pregunta) > 28 else "")
         chat_activo["fecha"] = hora_actual()
 
-    # Lectura de llaves en el hilo principal (evita bloqueos de Streamlit)
     groq_key = st.secrets["GROQ_API_KEY"]
     openrouter_key = st.secrets["OPENROUTER_API_KEY"]
     modelos_b = obtener_modelos_balthasar(groq_key)
@@ -921,9 +977,9 @@ if pregunta:
         executor = ThreadPoolExecutor(max_workers=3)
         try:
             mapa_futuros = {
-                executor.submit(consultar_melchior, groq_key, historial_copia, pregunta, modo_profundidad): ("MELCHIOR", "openai/gpt-oss-120b"),
-                executor.submit(consultar_balthasar, groq_key, openrouter_key, historial_copia, pregunta, modelos_b, modo_profundidad): ("BALTHASAR", modelo_b_principal),
-                executor.submit(consultar_casper, groq_key, openrouter_key, historial_copia, pregunta, modelos_c, modelo_respaldo_groq, modo_profundidad, casper_offset): ("CASPER", modelos_c[0]),
+                executor.submit(consultar_melchior, groq_key, historial_copia, pregunta, modo_profundidad, modo_enfoque): ("MELCHIOR", "openai/gpt-oss-120b"),
+                executor.submit(consultar_balthasar, groq_key, openrouter_key, historial_copia, pregunta, modelos_b, modo_profundidad, modo_enfoque): ("BALTHASAR", modelo_b_principal),
+                executor.submit(consultar_casper, groq_key, openrouter_key, historial_copia, pregunta, modelos_c, modelo_respaldo_groq, modo_profundidad, modo_enfoque, casper_offset): ("CASPER", modelos_c[0]),
             }
             restante = max(0.1, limite_total - time.time())
             try:
@@ -971,11 +1027,12 @@ if pregunta:
         for nombre, res in (("MELCHIOR", r_melchior), ("BALTHASAR", r_balthasar), ("CASPER", r_casper)):
             registrar_metrica(nombre, res["ok"], res["tiempo"])
 
-        with st.spinner("NAOKO está auditando a ciegas y verificando datos..."):
+        with st.spinner(f"NAOKO está auditando a ciegas (modo {modo_enfoque}) y verificando datos..."):
             try:
                 res_n = arbitrar_naoko(
                     pregunta, r_melchior, r_balthasar, r_casper,
-                    modo_profundidad, historial=historial_copia, forzar_web=False
+                    modo_profundidad, enfoque=modo_enfoque,
+                    historial=historial_copia, forzar_web=False
                 )
                 veredicto_txt = res_n["texto"]
                 fuentes = res_n["fuentes"]
@@ -995,6 +1052,9 @@ if pregunta:
             "fecha": hora_actual(),
             "pregunta": pregunta,
             "veredicto": veredicto_txt,
+            "modo": modo_profundidad,
+            "enfoque": modo_enfoque,
+            "enfoque_juez": modo_enfoque,
             "fuentes": fuentes,
             "consultas_web": consultas_web,
             "mapa_ciego": mapa_ciego,
