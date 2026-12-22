@@ -3198,4 +3198,171 @@ if pregunta:
 
     with st.chat_message("assistant", avatar="⚖️"):
         estado_box = st.empty()
-        estados = {"MELCHIOR": "⏳ esperando", "BALTHASAR": "⏳ esperando", "
+           estados = {"MELCHIOR": "⏳ esperando", "BALTHASAR": "⏳ esperando", "CASPER": "⏳ esperando"}
+        if usar_web:
+            estados["WEB"] = "⏳ buscando"
+        estado_box.markdown(render_panel_nodos(estados), unsafe_allow_html=True)
+
+        resultados = {}
+        datos_web = None
+        limite_total = time.time() + LIMITE_GLOBAL_NODOS
+        executor = ThreadPoolExecutor(max_workers=4 if usar_web else 3)
+        try:
+            mapa_futuros = {
+                executor.submit(consultar_melchior, groq_key, historial_copia, pregunta, modo_profundidad): ("MELCHIOR", "openai/gpt-oss-120b"),
+                executor.submit(consultar_balthasar, groq_key, openrouter_key, historial_copia, pregunta, modelos_b, modo_profundidad): ("BALTHASAR", modelo_b_principal),
+                executor.submit(consultar_casper, groq_key, openrouter_key, historial_copia, pregunta, modelos_c, modelo_respaldo_groq, modo_profundidad, casper_offset): ("CASPER", modelos_c[0]),
+            }
+            if usar_web:
+                mapa_futuros[executor.submit(buscar_web_independiente, pregunta, historial_copia, False)] = ("WEB", "multi-fuente")
+
+            restante = max(0.1, limite_total - time.time())
+            try:
+                for futuro in as_completed(mapa_futuros, timeout=restante):
+                    nombre, modelo_def = mapa_futuros[futuro]
+                    if nombre == "WEB":
+                        try:
+                            datos_web = futuro.result()
+                            n_f = len(datos_web.get("fuentes") or [])
+                            t_w = datos_web.get("tiempo", 0.0)
+                            if datos_web.get("omitida"):
+                                estados["WEB"] = "⏭️ omitida"
+                            elif n_f > 0:
+                                estados["WEB"] = f"🌐 {n_f} fuentes ({t_w}s)"
+                            else:
+                                estados["WEB"] = f"⚠️ 0 fuentes ({t_w}s)"
+                        except Exception as e:
+                            datos_web = {
+                                "fuentes": [],
+                                "consulta": pregunta[:120],
+                                "motores_ok": [],
+                                "motores_error": [f"Web: {_extraer_error_corto(e)}"],
+                                "tiempo": 0.0,
+                                "omitida": False
+                            }
+                            estados["WEB"] = "⚠️ error"
+                        estado_box.markdown(render_panel_nodos(estados), unsafe_allow_html=True)
+                        continue
+
+                    try:
+                        res = futuro.result()
+                    except Exception as e:
+                        res = {
+                            "texto": f"[ERROR EN {nombre}: {_extraer_error_corto(e)}]",
+                            "ok": False,
+                            "tiempo": round(max(0.0, LIMITE_GLOBAL_NODOS - max(0.0, limite_total - time.time())), 1),
+                            "modelo": modelo_def,
+                            "error_resumen": _extraer_error_corto(e),
+                            "detalle_intentos": []
+                        }
+                    resultados[nombre] = res
+                    estados[nombre] = f"{'✅' if res['ok'] else '❌'} {res['tiempo']}s"
+                    estado_box.markdown(render_panel_nodos(estados), unsafe_allow_html=True)
+            except FuturesTimeout:
+                pass
+
+            for _, (nombre, modelo_def) in mapa_futuros.items():
+                if nombre == "WEB":
+                    if datos_web is None:
+                        datos_web = {
+                            "fuentes": [],
+                            "consulta": pregunta[:120],
+                            "motores_ok": [],
+                            "motores_error": ["Tiempo límite global excedido en búsqueda web"],
+                            "tiempo": round(TIMEOUT_BUSQUEDA_WEB, 1),
+                            "omitida": False
+                        }
+                        estados["WEB"] = "⏱️ límite"
+                    continue
+                if nombre not in resultados:
+                    resultados[nombre] = {
+                        "texto": f"[ERROR EN {nombre}: Tiempo límite global de {int(LIMITE_GLOBAL_NODOS)}s excedido]",
+                        "ok": False,
+                        "tiempo": round(LIMITE_GLOBAL_NODOS, 1),
+                        "modelo": modelo_def,
+                        "error_resumen": f"Tiempo límite global de {int(LIMITE_GLOBAL_NODOS)}s excedido",
+                        "detalle_intentos": []
+                    }
+                    estados[nombre] = f"⏱️ {int(LIMITE_GLOBAL_NODOS)}s"
+            estado_box.markdown(render_panel_nodos(estados), unsafe_allow_html=True)
+        finally:
+            executor.shutdown(wait=False, cancel_futures=True)
+
+        r_melchior = resultados["MELCHIOR"]
+        r_balthasar = resultados["BALTHASAR"]
+        r_casper = resultados["CASPER"]
+
+        if not r_casper["ok"] or "respaldo Groq" in r_casper.get("modelo", ""):
+            st.session_state.casper_offset = casper_offset + 1
+
+        for nombre, res in (("MELCHIOR", r_melchior), ("BALTHASAR", r_balthasar), ("CASPER", r_casper)):
+            registrar_metrica(nombre, res["ok"], res["tiempo"])
+
+        with st.spinner("NAOKO está auditando a ciegas con fuentes independientes..."):
+            try:
+                res_n = arbitrar_naoko(
+                    pregunta, r_melchior, r_balthasar, r_casper,
+                    modo_profundidad, historial=historial_copia, datos_web=datos_web
+                )
+                veredicto_txt = res_n["texto"]
+                fuentes = res_n["fuentes"]
+                consultas_web = res_n["consultas_web"]
+                motores_web_ok = res_n["motores_web_ok"]
+                motores_web_error = res_n["motores_web_error"]
+                mapa_ciego = res_n["mapa_ciego"]
+                web_activa = res_n["web_activa"]
+                web_desactivada = res_n["web_desactivada"]
+                error_web = res_n.get("error_web", "")
+            except Exception as e:
+                veredicto_txt = f"❌ **Error en NAOKO (Gemini):** {e}"
+                fuentes = (datos_web or {}).get("fuentes") or []
+                consultas_web = [(datos_web or {}).get("consulta")] if (datos_web or {}).get("consulta") else []
+                motores_web_ok = (datos_web or {}).get("motores_ok") or []
+                motores_web_error = (datos_web or {}).get("motores_error") or []
+                mapa_ciego = {}
+                web_activa = bool(usar_web)
+                web_desactivada = not usar_web
+                error_web = _extraer_error_corto(e)
+
+        nuevo_turno = {
+            "fecha": hora_actual(),
+            "fecha_iso": fecha_iso_actual(),
+            "pregunta": pregunta,
+            "veredicto": veredicto_txt,
+            "modo": modo_profundidad,
+            "fuentes": fuentes,
+            "consultas_web": consultas_web,
+            "motores_web_ok": motores_web_ok,
+            "motores_web_error": motores_web_error,
+            "mapa_ciego": mapa_ciego,
+            "web_activa": web_activa,
+            "web_desactivada": web_desactivada,
+            "error_web": error_web,
+            "melchior": r_melchior,
+            "balthasar": r_balthasar,
+            "casper": r_casper
+        }
+        chat_activo["mensajes"].append(nuevo_turno)
+        chat_activo["actualizado_ts"] = time.time()
+
+        chats_sync, err_save = guardar_historial_github(
+            usuario, st.session_state.chats, id_editado=chat_id
+        )
+        registrar_evento_uso(usuario, {
+            "tipo": "consulta",
+            "modo": modo_profundidad,
+            "consenso_3_3": bool(r_melchior["ok"] and r_balthasar["ok"] and r_casper["ok"]),
+            "web_activa": bool(web_activa),
+            "fuentes_web": len(fuentes),
+            "nodos": {
+                "MELCHIOR": {"ok": r_melchior["ok"], "tiempo": r_melchior["tiempo"], "modelo": r_melchior["modelo"]},
+                "BALTHASAR": {"ok": r_balthasar["ok"], "tiempo": r_balthasar["tiempo"], "modelo": r_balthasar["modelo"]},
+                "CASPER": {"ok": r_casper["ok"], "tiempo": r_casper["tiempo"], "modelo": r_casper["modelo"]}
+            }
+        })
+        st.session_state.pop("admin_cache", None)
+        st.session_state.chats = chats_sync
+        if err_save:
+            st.toast(err_save, icon="⚠️")
+
+        st.rerun()
