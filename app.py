@@ -7,7 +7,7 @@ from openai import OpenAI
 # Configuración de la página
 st.set_page_config(page_title="Sistema MAGI", page_icon="⚖️", layout="wide")
 st.title("⚖️ Sistema MAGI (3+1)")
-st.caption("MELCHIOR-1 (Groq/GPT-OSS) • BALTHASAR-2 (Groq/Llama) • CASPER-3 (OpenRouter) → Juez: NAOKO (Gemini)")
+st.caption("MELCHIOR-1 (Groq/GPT-OSS) • BALTHASAR-2 (Groq/Auto) • CASPER-3 (OpenRouter) → Juez: NAOKO (Gemini)")
 
 # 1. Control de acceso con PIN
 if "autenticado" not in st.session_state:
@@ -49,14 +49,20 @@ def consultar_balthasar(pregunta):
             api_key=st.secrets["GROQ_API_KEY"],
             base_url="https://api.groq.com/openai/v1"
         )
+        # Busca automáticamente un modelo de texto activo en Groq distinto al de MELCHIOR-1
+        modelos = client.models.list().data
+        ignorar = ("whisper", "tts", "guard", "playai", "orpheus", "safeguard", "compound", "openai/gpt-oss-120b")
+        candidatos = [m.id for m in modelos if not any(x in m.id.lower() for x in ignorar)]
+        modelo_elegido = candidatos[0] if candidatos else "openai/gpt-oss-120b"
+
         res = client.chat.completions.create(
-            model="llama-3.1-8b-instant",
+            model=modelo_elegido,
             messages=[
                 {"role": "system", "content": INSTRUCCION_NODO},
                 {"role": "user", "content": pregunta}
             ]
         )
-        return res.choices[0].message.content
+        return f"*(Modelo usado: `{modelo_elegido}`)*\n\n" + res.choices[0].message.content
     except Exception as e:
         return f"[ERROR EN BALTHASAR-2: {e}]"
 
@@ -151,7 +157,7 @@ if st.button("Iniciar Deliberación MAGI", type="primary", use_container_width=T
             with st.expander("MELCHIOR-1 (GPT-OSS)"):
                 st.markdown(r_melchior)
         with col2:
-            with st.expander("BALTHASAR-2 (Llama 3.1)"):
+            with st.expander("BALTHASAR-2 (Groq Auto)"):
                 st.markdown(r_balthasar)
         with col3:
             with st.expander("CASPER-3 (OpenRouter)"):
