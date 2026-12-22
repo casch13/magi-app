@@ -86,14 +86,31 @@ PERFIL_CASPER = (
 
 def armar_mensajes(perfil, historial, pregunta_actual):
     mensajes = [{"role": "system", "content": perfil}]
-    # Enviamos los últimos 4 intercambios para mantener contexto sin saturar cuotas
     for m in historial[-4:]:
         mensajes.append({"role": "user", "content": m["pregunta"]})
         mensajes.append({"role": "assistant", "content": m["veredicto"]})
     mensajes.append({"role": "user", "content": pregunta_actual})
     return mensajes
 
-# 4. Funciones de los 3 nodos (Timeout 20s + 1 reintento automático)
+# Detectar modelo alternativo de Groq una sola vez por sesión
+def obtener_modelo_balthasar():
+    if "modelo_balthasar" not in st.session_state:
+        try:
+            client = OpenAI(
+                api_key=st.secrets["GROQ_API_KEY"],
+                base_url="https://api.groq.com/openai/v1",
+                timeout=10.0,
+                max_retries=0
+            )
+            modelos = client.models.list().data
+            ignorar = ("whisper", "tts", "guard", "playai", "orpheus", "safeguard", "compound", "gpt-oss")
+            candidatos = [m.id for m in modelos if not any(x in m.id.lower() for x in ignorar)]
+            st.session_state.modelo_balthasar = candidatos[0] if candidatos else "llama-3.3-70b-versatile"
+        except Exception:
+            st.session_state.modelo_balthasar = "llama-3.3-70b-versatile"
+    return st.session_state.modelo_balthasar
+
+# 4. Funciones de los 3 nodos (Timeout estricto 15s + 1 reintento, sin reintentos ocultos)
 def consultar_melchior(historial, pregunta):
     ultimo_error = ""
     for intento in range(2):
@@ -101,7 +118,8 @@ def consultar_melchior(historial, pregunta):
             client = OpenAI(
                 api_key=st.secrets["GROQ_API_KEY"],
                 base_url="https://api.groq.com/openai/v1",
-                timeout=20.0
+                timeout=15.0,
+                max_retries=0
             )
             res = client.chat.completions.create(
                 model="openai/gpt-oss-120b",
@@ -114,21 +132,16 @@ def consultar_melchior(historial, pregunta):
                 time.sleep(1)
     return f"[ERROR EN MELCHIOR tras 2 intentos: {ultimo_error}]"
 
-def consultar_balthasar(historial, pregunta):
+def consultar_balthasar(historial, pregunta, modelo_elegido):
     ultimo_error = ""
     for intento in range(2):
         try:
             client = OpenAI(
                 api_key=st.secrets["GROQ_API_KEY"],
                 base_url="https://api.groq.com/openai/v1",
-                timeout=20.0
+                timeout=15.0,
+                max_retries=0
             )
-            # Excluye toda la familia gpt-oss para asegurar diversidad real frente a MELCHIOR
-            modelos = client.models.list().data
-            ignorar = ("whisper", "tts", "guard", "playai", "orpheus", "safeguard", "compound", "gpt-oss")
-            candidatos = [m.id for m in modelos if not any(x in m.id.lower() for x in ignorar)]
-            modelo_elegido = candidatos[0] if candidatos else "llama-3.3-70b-versatile"
-
             res = client.chat.completions.create(
                 model=modelo_elegido,
                 messages=armar_mensajes(PERFIL_BALTHASAR, historial, pregunta)
@@ -147,7 +160,8 @@ def consultar_casper(historial, pregunta):
             client = OpenAI(
                 api_key=st.secrets["OPENROUTER_API_KEY"],
                 base_url="https://openrouter.ai/api/v1",
-                timeout=20.0
+                timeout=15.0,
+                max_retries=0
             )
             res = client.chat.completions.create(
                 model="openrouter/free",
@@ -192,9 +206,8 @@ def arbitrar_naoko(pregunta, r_melchior, r_balthasar, r_casper):
     (Indica si hubo Unanimidad 3/3, Mayoría 2/3 o Conflicto, y si algún nodo dio error técnico).
     """
     ultimo_error = None
-    for intento in range(3):
+    for intento in range(2):
         try:
-            # Intenta primero con búsqueda web en tiempo real
             res = client.models.generate_content(
                 model="gemini-3.5-flash-lite",
                 contents=prompt_juez,
@@ -205,7 +218,6 @@ def arbitrar_naoko(pregunta, r_melchior, r_balthasar, r_casper):
             return res.text
         except Exception as e:
             ultimo_error = e
-            # Si falla por la herramienta de búsqueda, intenta sin búsqueda web
             try:
                 res = client.models.generate_content(
                     model="gemini-3.5-flash-lite",
@@ -243,18 +255,19 @@ for turno in chat_activo["mensajes"]:
 pregunta = st.chat_input("Escribe tu consulta para MAGI...")
 
 if pregunta:
-    # Actualizar título del chat si es el primer mensaje
     if len(chat_activo["mensajes"]) == 0:
         chat_activo["titulo"] = pregunta[:28] + ("..." if len(pregunta) > 28 else "")
+
+    modelo_b = obtener_modelo_balthasar()
 
     with st.chat_message("user"):
         st.markdown(pregunta)
 
     with st.chat_message("assistant", avatar="⚖️"):
-        with st.spinner("Consultando a MELCHIOR, BALTHASAR y CASPER en paralelo (máx. 20s + reintento)..."):
+        with st.spinner("Consultando a MELCHIOR, BALTHASAR y CASPER en paralelo..."):
             with ThreadPoolExecutor() as executor:
                 f1 = executor.submit(consultar_melchior, chat_activo["mensajes"], pregunta)
-                f2 = executor.submit(consultar_balthasar, chat_activo["mensajes"], pregunta)
+                f2 = executor.submit(consultar_balthasar, chat_activo["mensajes"], pregunta, modelo_b)
                 f3 = executor.submit(consultar_casper, chat_activo["mensajes"], pregunta)
 
                 r_melchior = f1.result()
@@ -280,7 +293,6 @@ if pregunta:
                 st.markdown("**CASPER**")
                 st.markdown(r_casper)
 
-    # Guardar en el historial del chat actual
     chat_activo["mensajes"].append({
         "pregunta": pregunta,
         "veredicto": veredicto,
