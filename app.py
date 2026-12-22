@@ -3099,7 +3099,10 @@ for idx, turno in enumerate(chat_activo["mensajes"]):
         mostrar_registro_deliberacion(turno)
 
         if idx == len(chat_activo["mensajes"]) - 1:
-            hubo_fallo = not (turno["melchior"]["ok"] and turno["balthasar"]["ok"] and turno["casper"]["ok"])
+            m_t = turno.get("melchior") or {}
+            b_t = turno.get("balthasar") or {}
+            c_t = turno.get("casper") or {}
+            hubo_fallo = not (m_t.get("ok") and b_t.get("ok") and c_t.get("ok"))
 
             def ejecutar_reauditoria():
                 with st.spinner("Buscando en fuentes independientes y re-auditando..."):
@@ -3111,9 +3114,9 @@ for idx, turno in enumerate(chat_activo["mensajes"]):
                         )
                         res_n = arbitrar_naoko(
                             turno["pregunta"],
-                            turno["melchior"],
-                            turno["balthasar"],
-                            turno["casper"],
+                            m_t,
+                            b_t,
+                            c_t,
                             modo_profundidad,
                             historial=chat_activo["mensajes"][:idx],
                             datos_web=datos_web_frescos
@@ -3198,7 +3201,7 @@ if pregunta:
 
     with st.chat_message("assistant", avatar="⚖️"):
         estado_box = st.empty()
-           estados = {"MELCHIOR": "⏳ esperando", "BALTHASAR": "⏳ esperando", "CASPER": "⏳ esperando"}
+        estados = {"MELCHIOR": "⏳ esperando", "BALTHASAR": "⏳ esperando", "CASPER": "⏳ esperando"}
         if usar_web:
             estados["WEB"] = "⏳ buscando"
         estado_box.markdown(render_panel_nodos(estados), unsafe_allow_html=True)
