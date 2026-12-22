@@ -1,13 +1,18 @@
 import base64
 import hashlib
 import hmac
+import html
 import json
 import random
 import re
 import time
 import uuid
-from datetime import datetime
+import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError as FuturesTimeout
+from datetime import datetime
+from email.utils import parsedate_to_datetime
+from html.parser import HTMLParser
+from urllib.parse import parse_qs, urlparse
 import httpx
 import streamlit as st
 from google import genai
@@ -29,8 +34,22 @@ REPO_HISTORIAL = "casch13/magi-historial"
 TIMEOUT_INTENTO = 15.0
 TIMEOUT_INTENTO_CASPER = 12.0
 LIMITE_GLOBAL_NODOS = 40.0
+TIMEOUT_BUSQUEDA_WEB = 8.5
+TIMEOUT_BUSQUEDA_WEB_FORZADA = 11.0
+MAX_FUENTES_WEB = 8
+MAX_FUENTES_WEB_FORZADA = 10
 MAX_TOKENS_CONCISO = 1500
 MAX_TOKENS_DETALLADO = 2600
+
+# Región e idioma para búsqueda web independiente
+REGION_DDG = "cl-es"
+IDIOMA_NOTICIAS = "es-419"
+PAIS_NOTICIAS = "CL"
+UA_NAVEGADOR = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+UA_WIKIPEDIA = "MAGI-DeliberationApp/1.0 (https://github.com/casch13/magi-app)"
 
 def hora_actual():
     ahora = datetime.now(TZ_LOCAL) if TZ_LOCAL else datetime.now()
@@ -66,6 +85,393 @@ def _ejecutar_con_timeout_real(fn, timeout_s):
         raise TimeoutError(f"Tiempo límite real de {int(timeout_s)}s excedido")
     finally:
         ex.shutdown(wait=False, cancel_futures=True)
+
+# --- Funciones de búsqueda web gratuita independiente (multi-fuente) ---
+def _limpiar_texto_web(texto, max_len=260):
+    if not texto:
+        return ""
+    limpio = re.sub(r"<[^>]+>", " ", str(texto))
+    limpio = html.unescape(limpio)
+    limpio = re.sub(r"\s+", " ", limpio).strip()
+    if len(limpio) > max_len:
+        limpio = limpio[:max_len].rsplit(" ", 1)[0].rstrip(".,;:") + "..."
+    return limpio
+
+def _normalizar_url(url):
+    try:
+        p = urlparse(url.strip())
+        netloc = p.netloc.lower()
+        if netloc.startswith("www."):
+            netloc = netloc[4:]
+        path = p.path.rstrip("/")
+        if "curid=" in p.query:
+            return f"{p.scheme.lower()}://{netloc}{path}?{p.query}"
+        return f"{p.scheme.lower()}://{netloc}{path}"
+    except Exception:
+        return url.strip().lower()
+
+def construir_consulta_busqueda(pregunta, historial=None):
+    limpia = re.sub(r"\s+", " ", pregunta or "").strip()
+    limpia = limpia.strip("¿?¡!\"' ")
+    if not limpia:
+        return ""
+
+    bajo = limpia.lower()
+    saludos = ("hola", "buenas", "gracias", "ok", "vale", "listo", "adios", "adiós", "chao")
+    if bajo in saludos:
+        return ""
+
+    palabras = limpia.split()
+    pistas_seguimiento = (
+        "y el ", "y la ", "y los ", "y las ", "y eso", "y en ", "y si ",
+        "profundiza", "explica mejor", "dame un ejemplo", "cual es mejor",
+        "cuál es mejor", "comparalos", "compáralos", "resumelo", "resúmelo"
+    )
+    es_seguimiento = len(palabras) <= 4 or any(bajo.startswith(p) for p in pistas_seguimiento)
+    if es_seguimiento and historial:
+        previa = re.sub(r"\s+", " ", historial[-1].get("pregunta", "")).strip("¿?¡! ")
+        if previa and previa.lower() not in bajo:
+            limpia = f"{previa[:65]} {limpia}"
+
+    if len(limpia) > 140:
+        limpia = limpia[:140].rsplit(" ", 1)[0]
+    return limpia.strip()
+
+class _DDGHTMLParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.results = []
+        self.current = None
+        self.in_title = False
+        self.title_tag = None
+        self.title_depth = 0
+        self.in_snippet = False
+        self.snippet_tag = None
+        self.snippet_depth = 0
+
+    def _decodificar_href(self, href):
+        if not href:
+            return ""
+        href = html.unescape(href.strip())
+        if "ad_provider=" in href or "duckduckgo.com/y.js" in href:
+            return ""
+        if href.startswith("//"):
+            href = "https:" + href
+        if "uddg=" in href:
+            qs = parse_qs(urlparse(href).query)
+            if qs.get("uddg"):
+                href = qs["uddg"][0]
+        if href.startswith("http://") or href.startswith("https://"):
+            return href
+        return ""
+
+    def flush(self):
+        if self.current and self.current.get("url") and self.current.get("titulo"):
+            self.current["titulo"] = _limpiar_texto_web(self.current["titulo"], 160)
+            self.current["snippet"] = _limpiar_texto_web(self.current["snippet"], 260)
+            self.results.append(self.current)
+        self.current = None
+
+    def handle_starttag(self, tag, attrs):
+        attr_d = dict(attrs)
+        clases = (attr_d.get("class") or "").split()
+
+        if tag == "a" and "result__a" in clases:
+            if self.current is not None:
+                self.flush()
+            url = self._decodificar_href(attr_d.get("href", ""))
+            if not url:
+                self.current = None
+                return
+            self.current = {
+                "titulo": "",
+                "url": url,
+                "snippet": "",
+                "origen": "DuckDuckGo",
+                "fecha": ""
+            }
+            self.in_title = True
+            self.title_tag = tag
+            self.title_depth = 1
+        elif self.in_title and tag == self.title_tag:
+            self.title_depth += 1
+        elif "result__snippet" in clases and self.current is not None:
+            self.in_snippet = True
+            self.snippet_tag = tag
+            self.snippet_depth = 1
+        elif self.in_snippet and tag == self.snippet_tag:
+            self.snippet_depth += 1
+
+    def handle_data(self, data):
+        if self.in_title and self.current is not None:
+            self.current["titulo"] += data
+        elif self.in_snippet and self.current is not None:
+            self.current["snippet"] += data
+
+    def handle_endtag(self, tag):
+        if self.in_title and tag == self.title_tag:
+            self.title_depth -= 1
+            if self.title_depth <= 0:
+                self.in_title = False
+        if self.in_snippet and tag == self.snippet_tag:
+            self.snippet_depth -= 1
+            if self.snippet_depth <= 0:
+                self.in_snippet = False
+                self.flush()
+
+def _buscar_ddg_libreria(consulta, max_res):
+    ddgs_cls = None
+    try:
+        from ddgs import DDGS as ddgs_cls
+    except ImportError:
+        try:
+            from duckduckgo_search import DDGS as ddgs_cls
+        except ImportError:
+            return None
+
+    resultados = []
+    with ddgs_cls() as ddgs:
+        try:
+            crudos = ddgs.text(consulta, region=REGION_DDG, safesearch="moderate", max_results=max_res)
+        except TypeError:
+            crudos = ddgs.text(consulta, max_results=max_res)
+        for item in (crudos or []):
+            url = (item.get("href") or item.get("url") or "").strip()
+            titulo = _limpiar_texto_web(item.get("title", ""), 160)
+            snippet = _limpiar_texto_web(item.get("body") or item.get("snippet") or "", 260)
+            if url.startswith(("http://", "https://")) and titulo:
+                resultados.append({
+                    "titulo": titulo,
+                    "url": url,
+                    "snippet": snippet,
+                    "origen": "DuckDuckGo",
+                    "fecha": ""
+                })
+    return resultados
+
+def _buscar_duckduckgo(consulta, max_res=5):
+    try:
+        via_lib = _buscar_ddg_libreria(consulta, max_res)
+        if via_lib:
+            return via_lib, None
+    except Exception:
+        pass
+
+    r = httpx.post(
+        "https://html.duckduckgo.com/html/",
+        data={"q": consulta, "kl": REGION_DDG},
+        headers={
+            "User-Agent": UA_NAVEGADOR,
+            "Accept-Language": "es-CL,es;q=0.9,en;q=0.8",
+            "Content-Type": "application/x-www-form-urlencoded"
+        },
+        timeout=6.0,
+        follow_redirects=True
+    )
+    if r.status_code == 202 or "anomaly-modal" in r.text or "challenge-form" in r.text:
+        return [], "DuckDuckGo solicitó verificación temporal"
+    if r.status_code != 200:
+        return [], f"DuckDuckGo HTTP {r.status_code}"
+
+    parser = _DDGHTMLParser()
+    parser.feed(r.text)
+    parser.close()
+    parser.flush()
+    return parser.results[:max_res], None
+
+def _buscar_wikipedia(consulta, idioma="es", max_res=2):
+    url_api = f"https://{idioma}.wikipedia.org/w/api.php"
+    r = httpx.get(
+        url_api,
+        params={
+            "action": "query",
+            "list": "search",
+            "srsearch": consulta,
+            "srlimit": max_res,
+            "format": "json",
+            "utf8": 1
+        },
+        headers={"User-Agent": UA_WIKIPEDIA},
+        timeout=6.0
+    )
+    if r.status_code != 200:
+        return [], f"Wikipedia {idioma.upper()} HTTP {r.status_code}"
+
+    items = r.json().get("query", {}).get("search", [])
+    resultados = []
+    for it in items:
+        titulo = _limpiar_texto_web(it.get("title", ""), 140)
+        pageid = it.get("pageid")
+        if not titulo or not pageid:
+            continue
+        ts = str(it.get("timestamp", ""))[:10]
+        resultados.append({
+            "titulo": titulo,
+            "url": f"https://{idioma}.wikipedia.org/?curid={pageid}",
+            "snippet": _limpiar_texto_web(it.get("snippet", ""), 260),
+            "origen": f"Wikipedia {idioma.upper()}",
+            "fecha": ts
+        })
+    return resultados, None
+
+def _buscar_noticias_rss(consulta, max_res=3):
+    r = httpx.get(
+        "https://news.google.com/rss/search",
+        params={
+            "q": consulta,
+            "hl": IDIOMA_NOTICIAS,
+            "gl": PAIS_NOTICIAS,
+            "ceid": f"{PAIS_NOTICIAS}:{IDIOMA_NOTICIAS}"
+        },
+        headers={"User-Agent": UA_NAVEGADOR},
+        timeout=6.0,
+        follow_redirects=True
+    )
+    if r.status_code != 200:
+        return [], f"Noticias RSS HTTP {r.status_code}"
+
+    try:
+        root = ET.fromstring(r.text)
+    except ET.ParseError:
+        return [], "Noticias RSS devolvió XML inválido"
+
+    resultados = []
+    for item in root.findall(".//item")[:max_res]:
+        titulo = _limpiar_texto_web(item.findtext("title") or "", 170)
+        url = (item.findtext("link") or "").strip()
+        if not titulo or not url.startswith(("http://", "https://")):
+            continue
+
+        source_el = item.find("source")
+        medio = _limpiar_texto_web(source_el.text, 60) if (source_el is not None and source_el.text) else ""
+        fecha_fmt = ""
+        pub_raw = (item.findtext("pubDate") or "").strip()
+        if pub_raw:
+            try:
+                fecha_fmt = parsedate_to_datetime(pub_raw).strftime("%d/%m/%Y")
+            except Exception:
+                fecha_fmt = pub_raw[:16]
+
+        desc = _limpiar_texto_web(item.findtext("description") or "", 240)
+        if not desc or desc.lower().startswith(titulo[:30].lower()):
+            desc = f"Nota publicada por {medio}." if medio else ""
+
+        origen = f"Noticias ({medio})" if medio else "Noticias"
+        resultados.append({
+            "titulo": titulo,
+            "url": url,
+            "snippet": desc,
+            "origen": origen,
+            "fecha": fecha_fmt
+        })
+    return resultados, None
+
+def _seleccionar_fuentes_diversas(buckets, max_total):
+    """Combina resultados por turnos entre motores para asegurar diversidad de fuentes."""
+    finales = []
+    urls_vistas = set()
+    conteo_origen = {}
+
+    def intentar_agregar(item):
+        url_norm = _normalizar_url(item.get("url", ""))
+        if not url_norm or url_norm in urls_vistas:
+            return False
+        dominio = urlparse(url_norm).netloc.lower()
+        if dominio.startswith("www."):
+            dominio = dominio[4:]
+        clave_fuente = (
+            f"news:{item.get('origen', '').lower()}"
+            if "news.google.com" in dominio
+            else dominio
+        )
+        limite_dom = 2 if not clave_fuente.startswith("news:") else 1
+        if conteo_origen.get(clave_fuente, 0) >= limite_dom:
+            return False
+        urls_vistas.add(url_norm)
+        conteo_origen[clave_fuente] = conteo_origen.get(clave_fuente, 0) + 1
+        finales.append(item)
+        return True
+
+    max_len = max((len(v) for v in buckets.values()), default=0)
+    orden = ["DuckDuckGo", "Wikipedia ES", "Noticias", "Wikipedia EN"]
+    for i in range(max_len):
+        for motor in orden:
+            lista = buckets.get(motor, [])
+            if i < len(lista):
+                intentar_agregar(lista[i])
+                if len(finales) >= max_total:
+                    return finales
+    return finales
+
+def buscar_web_independiente(pregunta, historial=None, forzar_web=False):
+    inicio = time.time()
+    consulta = construir_consulta_busqueda(pregunta, historial)
+    if not consulta:
+        return {
+            "fuentes": [],
+            "consulta": "",
+            "motores_ok": [],
+            "motores_error": [],
+            "tiempo": 0.0,
+            "omitida": True
+        }
+
+    t_limite = TIMEOUT_BUSQUEDA_WEB_FORZADA if forzar_web else TIMEOUT_BUSQUEDA_WEB
+    max_total = MAX_FUENTES_WEB_FORZADA if forzar_web else MAX_FUENTES_WEB
+
+    buckets = {}
+    motores_ok = []
+    motores_error = []
+
+    sub_ex = ThreadPoolExecutor(max_workers=4)
+    try:
+        tareas = {
+            sub_ex.submit(_buscar_duckduckgo, consulta, 5 if forzar_web else 4): "DuckDuckGo",
+            sub_ex.submit(_buscar_wikipedia, consulta, "es", 2): "Wikipedia ES",
+            sub_ex.submit(_buscar_noticias_rss, consulta, 3 if forzar_web else 2): "Noticias",
+        }
+        if forzar_web:
+            tareas[sub_ex.submit(_buscar_wikipedia, consulta, "en", 2)] = "Wikipedia EN"
+
+        try:
+            for fut in as_completed(tareas, timeout=t_limite):
+                motor = tareas[fut]
+                try:
+                    lista, err = fut.result()
+                    if lista:
+                        buckets[motor] = lista
+                        motores_ok.append(motor)
+                    elif err:
+                        motores_error.append(err)
+                except Exception as e:
+                    motores_error.append(f"{motor}: {str(e)[:80]}")
+        except FuturesTimeout:
+            motores_error.append("Algún motor excedió el tiempo de espera")
+    finally:
+        sub_ex.shutdown(wait=False, cancel_futures=True)
+
+    fuentes = _seleccionar_fuentes_diversas(buckets, max_total)
+
+    if not forzar_web and len(fuentes) < 3 and (time.time() - inicio) < (t_limite - 1.5):
+        try:
+            lista_en, err_en = _buscar_wikipedia(consulta, "en", 2)
+            if lista_en:
+                buckets["Wikipedia EN"] = lista_en
+                motores_ok.append("Wikipedia EN")
+                fuentes = _seleccionar_fuentes_diversas(buckets, max_total)
+            elif err_en:
+                motores_error.append(err_en)
+        except Exception:
+            pass
+
+    return {
+        "fuentes": fuentes,
+        "consulta": consulta,
+        "motores_ok": motores_ok,
+        "motores_error": motores_error,
+        "tiempo": round(time.time() - inicio, 1),
+        "omitida": False
+    }
 
 # --- Funciones de sincronización con GitHub (Historial en la nube) ---
 def _headers_github():
@@ -226,13 +632,19 @@ def exportar_chat_md(chat):
     lineas = [f"# MAGI - {chat['titulo']} ({chat.get('fecha', '')})\n"]
     for i, m in enumerate(chat["mensajes"], 1):
         fecha_m = f" [{m.get('fecha', '')}]" if m.get("fecha") else ""
-        enfoque_m = m.get("enfoque", "MAGI")
-        lineas.append(f"## Consulta {i}{fecha_m} (Enfoque: {enfoque_m})\n**Usuario:** {m['pregunta']}\n")
+        lineas.append(f"## Consulta {i}{fecha_m}\n**Usuario:** {m['pregunta']}\n")
         lineas.append(f"### Veredicto de NAOKO\n{m['veredicto']}\n")
+        fuentes = m.get("fuentes") or []
+        if fuentes:
+            lineas.append("### Fuentes consultadas")
+            for idx_f, f in enumerate(fuentes, 1):
+                origen = f" ({f['origen']})" if f.get("origen") else ""
+                lineas.append(f"- [F{idx_f}] [{f['titulo']}]({f['url']}){origen}")
+            lineas.append("")
         lineas.append("---\n")
     return "\n".join(lineas)
 
-# 2. Barra lateral: Usuario, sincronización, modos, métricas e historial
+# 2. Barra lateral: Usuario, sincronización, controles, métricas e historial
 with st.sidebar:
     st.title("⚖️ MAGI")
     st.caption(f"👤 Sesión: **{usuario}**")
@@ -261,14 +673,12 @@ with st.sidebar:
         horizontal=True,
         help="Conciso: ideal para lectura rápida y celular. Detallado: análisis profundo."
     )
-    modo_enfoque = st.radio(
-        "Enfoque de deliberación:",
-        ["Neutro", "MAGI"],
-        index=1,
-        horizontal=True,
+    usar_web = st.toggle(
+        "🌐 Búsqueda web independiente",
+        value=True,
         help=(
-            "Neutro: los 3 nodos reciben la misma instrucción objetiva (veredicto sobrio y directo). "
-            "MAGI: perfiles científico, práctico y crítico con rúbrica compensada (veredicto más natural y matizado)."
+            "Consulta DuckDuckGo, Wikipedia y Noticias en paralelo con los 3 nodos, "
+            "sin depender de la cuota de Google Search de Gemini."
         )
     )
 
@@ -350,7 +760,7 @@ with st.sidebar:
         unsafe_allow_html=True
     )
 
-# 3. Perfiles de razonamiento con formato estrictamente unificado
+# 3. Instrucción neutra y formato estrictamente unificado para los 3 nodos
 REGLA_FORMATO = (
     " REGLAS ESTRICTAS DE FORMATO: "
     "1) PROHIBIDO saludar, presentarte o decir 'Hola, soy...'. "
@@ -361,27 +771,14 @@ REGLA_FORMATO = (
     "**Matiz crítico:** (1 o 2 líneas con el dato o advertencia más importante)."
 )
 
-PERFIL_NEUTRO = (
+INSTRUCCION_NODO = (
     "Responde en español de manera neutral, objetiva, precisa y bien fundamentada, "
     "sin adoptar ningún personaje ni sesgo de estilo." + REGLA_FORMATO
 )
-PERFIL_MELCHIOR = "Eres MELCHIOR. Responde en español con enfoque científico, técnico y riguroso." + REGLA_FORMATO
-PERFIL_BALTHASAR = "Eres BALTHASAR. Responde en español con enfoque práctico, estructurado y protector." + REGLA_FORMATO
-PERFIL_CASPER = "Eres CASPER. Responde en español con enfoque crítico, detectando matices y excepciones." + REGLA_FORMATO
 
-def obtener_perfil(nombre_nodo, enfoque):
-    if enfoque == "Neutro":
-        return PERFIL_NEUTRO
-    mapa = {
-        "MELCHIOR": PERFIL_MELCHIOR,
-        "BALTHASAR": PERFIL_BALTHASAR,
-        "CASPER": PERFIL_CASPER
-    }
-    return mapa.get(nombre_nodo, PERFIL_NEUTRO)
-
-def armar_mensajes(perfil, historial, pregunta_actual, modo):
+def armar_mensajes(historial, pregunta_actual, modo):
     extra_modo = " Sé muy breve y ve directo al grano." if modo == "Conciso" else " Desarrolla con buen nivel de detalle técnico."
-    mensajes = [{"role": "system", "content": perfil + extra_modo}]
+    mensajes = [{"role": "system", "content": INSTRUCCION_NODO + extra_modo}]
     for m in historial[-4:]:
         mensajes.append({"role": "user", "content": m["pregunta"]})
         mensajes.append({"role": "assistant", "content": m["veredicto"]})
@@ -392,6 +789,23 @@ def _extraer_error_corto(e):
     texto = str(e).replace("\n", " ")
     texto = re.sub(r"\b(MELCHIOR|BALTHASAR|CASPER)\b", "nodo", texto, flags=re.IGNORECASE)
     return texto[:140]
+
+def _es_error_cuota_o_auth(e):
+    bajo = str(e).lower()
+    return any(
+        k in bajo
+        for k in ("exceeded your current quota", "billing", "insufficient quota", "plan and billing", "api_key", "401", "403")
+    )
+
+def _resumir_error_gemini(e):
+    bajo = str(e).lower()
+    if any(k in bajo for k in ("exceeded your current quota", "billing", "insufficient quota", "plan and billing")):
+        return "Cuota de la API de Gemini agotada (revisa Usage/Billing en AI Studio)."
+    if "429" in bajo or "resource_exhausted" in bajo:
+        return "Límite temporal de peticiones en Gemini (429). Intenta nuevamente en unos segundos."
+    if any(k in bajo for k in ("api_key", "401", "403")):
+        return "Clave de API de Gemini inválida o sin permisos."
+    return _extraer_error_corto(e)
 
 def _max_tokens_por_modo(modo):
     return MAX_TOKENS_CONCISO if modo == "Conciso" else MAX_TOKENS_DETALLADO
@@ -446,11 +860,10 @@ def obtener_modelos_casper(openrouter_key):
     return st.session_state.modelos_casper
 
 # 4. Funciones de los 3 nodos (corte real por reloj + fallback inteligente, sin st.secrets)
-def consultar_melchior(groq_key, historial, pregunta, modo, enfoque):
+def consultar_melchior(groq_key, historial, pregunta, modo):
     inicio = time.time()
     modelos_intento = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
     max_tok = _max_tokens_por_modo(modo)
-    perfil = obtener_perfil("MELCHIOR", enfoque)
     ultimo_error = ""
     modelo_final = modelos_intento[0]
     detalle_intentos = []
@@ -467,7 +880,7 @@ def consultar_melchior(groq_key, historial, pregunta, modo, enfoque):
                 )
                 return client.chat.completions.create(
                     model=mod,
-                    messages=armar_mensajes(perfil, historial, pregunta, modo),
+                    messages=armar_mensajes(historial, pregunta, modo),
                     max_tokens=max_tok
                 )
 
@@ -498,10 +911,9 @@ def consultar_melchior(groq_key, historial, pregunta, modo, enfoque):
         "detalle_intentos": detalle_intentos
     }
 
-def consultar_balthasar(groq_key, openrouter_key, historial, pregunta, modelos_groq, modo, enfoque):
+def consultar_balthasar(groq_key, openrouter_key, historial, pregunta, modelos_groq, modo):
     inicio = time.time()
     max_tok = _max_tokens_por_modo(modo)
-    perfil = obtener_perfil("BALTHASAR", enfoque)
     ultimo_error = ""
     modelo_final = modelos_groq[0]
     detalle_intentos = []
@@ -532,7 +944,7 @@ def consultar_balthasar(groq_key, openrouter_key, historial, pregunta, modelos_g
                 )
                 return client.chat.completions.create(
                     model=mod,
-                    messages=armar_mensajes(perfil, historial, pregunta, modo),
+                    messages=armar_mensajes(historial, pregunta, modo),
                     max_tokens=max_tok
                 )
 
@@ -564,10 +976,9 @@ def consultar_balthasar(groq_key, openrouter_key, historial, pregunta, modelos_g
         "detalle_intentos": detalle_intentos
     }
 
-def consultar_casper(groq_key, openrouter_key, historial, pregunta, modelos_or, modelo_respaldo_groq, modo, enfoque, offset=0):
+def consultar_casper(groq_key, openrouter_key, historial, pregunta, modelos_or, modelo_respaldo_groq, modo, offset=0):
     inicio = time.time()
     max_tok = _max_tokens_por_modo(modo)
-    perfil = obtener_perfil("CASPER", enfoque)
     ultimo_error = ""
     detalle_intentos = []
 
@@ -602,7 +1013,7 @@ def consultar_casper(groq_key, openrouter_key, historial, pregunta, modelos_or, 
                 )
                 return client.chat.completions.create(
                     model=mod,
-                    messages=armar_mensajes(perfil, historial, pregunta, modo),
+                    messages=armar_mensajes(historial, pregunta, modo),
                     max_tokens=max_tok
                 )
 
@@ -635,7 +1046,7 @@ def consultar_casper(groq_key, openrouter_key, historial, pregunta, modelos_or, 
         "detalle_intentos": detalle_intentos
     }
 
-# 5. Función del Juez (NAOKO / Gemini) a ciegas, con historial, enfoque alternable y fuentes web
+# 5. Función del Juez (NAOKO / Gemini) a ciegas, criterio estrictamente neutro y evidencia web independiente
 def _texto_para_juez(r, etiqueta):
     if r.get("ok"):
         return re.sub(
@@ -667,32 +1078,21 @@ def _restaurar_nombres(texto, mapa_ciego):
     )
     return resultado
 
-def _extraer_fuentes(res):
-    fuentes = []
-    consultas = []
-    vistos = set()
-    try:
-        candidates = getattr(res, "candidates", None) or []
-        if not candidates:
-            return fuentes, consultas
-        gm = getattr(candidates[0], "grounding_metadata", None)
-        if not gm:
-            return fuentes, consultas
-        consultas = list(getattr(gm, "web_search_queries", None) or [])
-        for ch in (getattr(gm, "grounding_chunks", None) or []):
-            web = getattr(ch, "web", None)
-            if not web:
-                continue
-            uri = getattr(web, "uri", None)
-            title = getattr(web, "title", None) or uri
-            if uri and uri not in vistos:
-                vistos.add(uri)
-                fuentes.append({"titulo": title, "url": uri})
-    except Exception:
-        pass
-    return fuentes, consultas
+def _formatear_evidencia_web(fuentes):
+    if not fuentes:
+        return ""
+    lineas = []
+    for i, f in enumerate(fuentes, 1):
+        meta = [f.get("origen", "Web")]
+        if f.get("fecha"):
+            meta.append(f["fecha"])
+        bloque = f"[F{i}] ({', '.join(meta)}) {f['titulo']}\nURL: {f['url']}"
+        if f.get("snippet"):
+            bloque += f"\nExtracto: {f['snippet']}"
+        lineas.append(bloque)
+    return "\n\n".join(lineas)
 
-def arbitrar_naoko(pregunta, r_m, r_b, r_c, modo, enfoque="MAGI", historial=None, forzar_web=False):
+def arbitrar_naoko(pregunta, r_m, r_b, r_c, modo, historial=None, datos_web=None):
     client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
 
     pares = [("MELCHIOR", r_m), ("BALTHASAR", r_b), ("CASPER", r_c)]
@@ -712,34 +1112,38 @@ def arbitrar_naoko(pregunta, r_m, r_b, r_c, modo, enfoque="MAGI", historial=None
             lineas.append(f"Usuario: {h['pregunta']}\nVeredicto previo: {ver_corto}")
         contexto_hist = "CONTEXTO PREVIO DE LA CONVERSACIÓN:\n" + "\n\n".join(lineas) + "\n\n"
 
+    fuentes_web = (datos_web or {}).get("fuentes") or []
+    consulta_web = (datos_web or {}).get("consulta", "")
+    motores_ok = (datos_web or {}).get("motores_ok") or []
+    motores_error = (datos_web or {}).get("motores_error") or []
+    web_omitida = (datos_web is None) or bool((datos_web or {}).get("omitida"))
+
+    evidencia_txt = _formatear_evidencia_web(fuentes_web)
+    bloque_web = (
+        f"\n\n--- EVIDENCIA WEB INDEPENDIENTE (consulta: {consulta_web}) ---\n{evidencia_txt}"
+        if evidencia_txt
+        else ""
+    )
+
     instruccion_ext = (
         "Mantén el veredicto breve, escaneable y directo."
         if modo == "Conciso"
         else "Entrega un veredicto completo, bien fundamentado y detallado."
     )
-    regla_web = (
-        "OBLIGATORIO: Ejecuta al menos una búsqueda en Google Search antes de redactar el veredicto para verificar los datos principales."
-        if forzar_web
-        else (
-            "VERIFICACIÓN PREVENTIVA: Usa Google Search no solo cuando haya contradicciones, "
-            "sino también si la consulta involucra datos actuales, precios, leyes, normas, versiones de software, "
-            "estadísticas o fechas —incluso si las tres respuestas coinciden—."
-        )
-    )
 
-    if enfoque == "Neutro":
-        temperatura = 0.0
-        regla_enfoque = (
-            "Criterio y tono (Modo Neutro): evalúa con rigor estrictamente factual y analítico. "
-            "Redacta el veredicto en un tono sobrio, directo, neutral e impersonal, sin otorgar ventaja por estilo ni extensión."
+    if evidencia_txt:
+        regla_web = (
+            "EVIDENCIA EXTERNA INDEPENDIENTE: Se incluyen fuentes recopiladas de varios motores externos "
+            "numeradas [F1], [F2], etc. Contrasta las tres respuestas contra ellas antes de decidir. "
+            "Evalúa la calidad y coincidencia entre varias fuentes (no tomes un único fragmento promocional o descontextualizado como verdad). "
+            "Cuando respaldes o corrijas un dato factual con ellas, cita la etiqueta correspondiente ([F1], [F2], etc.). "
+            "No inventes URLs ni fuentes que no figuren en la lista."
         )
     else:
-        temperatura = 0.25
-        regla_enfoque = (
-            "Criterio y tono (Modo MAGI - compensación de imparcialidad): las tres propuestas pueden adoptar ángulos "
-            "distintos (técnico, práctico o crítico); una advertencia, excepción o matiz práctico/humano tiene exactamente "
-            "el mismo peso de auditoría que una explicación técnica o formal. Redacta el veredicto final con tono claro, "
-            "natural, fluido y cercano, sin perder precisión factual ni sonar robótico."
+        regla_web = (
+            "No se recibieron fuentes web externas en esta corrida. Limítate a evaluar con rigor las tres respuestas "
+            "y hechos establecidos, sin inventar citas ni enlaces. Si todas comparten un error evidente, corrígelo "
+            "indicando 'Corrección verificada por NAOKO'."
         )
 
     system_prompt = f"""Eres NAOKO, un núcleo árbitro imparcial e integrador.
@@ -747,9 +1151,9 @@ Evalúas tres respuestas anónimas (RESPUESTA A, RESPUESTA B y RESPUESTA C) sin 
 Rúbrica de objetividad:
 1) Prioriza exactitud factual, lógica interna y vigencia por sobre extensión, tono seguro, tablas o estilo.
 2) No asumas que la mayoría tiene la razón si existe evidencia verificable en contrario.
-3) {regla_enfoque}
+3) Evalúa con rigor estrictamente factual y analítico. Redacta el veredicto en un tono sobrio, directo, neutral e impersonal, sin otorgar ventaja por estilo ni extensión.
 4) {regla_web}
-5) No inventes datos sin respaldo de las respuestas o de la búsqueda web. Si todas comparten un error evidente contradicho por búsqueda o hechos establecidos, corrígelo indicando 'Corrección verificada por NAOKO'.
+5) No inventes datos sin respaldo de las respuestas o de la evidencia externa. Si las tres coinciden en un error contradicho por varias fuentes fiables, corrígelo indicando 'Corrección verificada por NAOKO'.
 6) Al citar cada propuesta usa exactamente RESPUESTA A, RESPUESTA B o RESPUESTA C, sin el artículo "la" (ej. "ausencia de RESPUESTA A").
 7) {instruccion_ext}
 
@@ -758,89 +1162,80 @@ Entrega tu veredicto usando exactamente estas 3 secciones:
 (Respuesta definitiva, clara y precisa).
 
 ### 🔍 Auditoría y Contradicciones
-(Coincidencias reales, contradicciones, errores detectados o fallos técnicos de RESPUESTA A, RESPUESTA B y RESPUESTA C).
+(Coincidencias reales, contradicciones, errores detectados o fallos técnicos de RESPUESTA A, RESPUESTA B y RESPUESTA C, contrastados con [F1], [F2]... si aplica).
 
 ### 📊 Nivel de Consenso
 (Indica Unanimidad 3/3, Mayoría 2/3 o Conflicto, aclarando si alguna unidad tuvo fallo técnico)."""
 
-    prompt_usuario = f"{contexto_hist}CONSULTA ACTUAL:\n{pregunta}\n\n{bloques}"
+    prompt_usuario = f"{contexto_hist}CONSULTA ACTUAL:\n{pregunta}\n\n{bloques}{bloque_web}"
 
-    config_web = types.GenerateContentConfig(
+    config = types.GenerateContentConfig(
         system_instruction=system_prompt,
-        temperature=temperatura,
-        tools=[types.Tool(google_search=types.GoogleSearch())]
-    )
-    config_sin_web = types.GenerateContentConfig(
-        system_instruction=system_prompt,
-        temperature=temperatura
+        temperature=0.0
     )
 
     ultimo_error = None
-    error_web = ""
-
     for intento in range(2):
         try:
             res = client.models.generate_content(
                 model="gemini-3.5-flash-lite",
                 contents=prompt_usuario,
-                config=config_web
+                config=config
             )
             if not res.text:
                 raise ValueError("NAOKO devolvió una respuesta vacía")
-            fuentes, consultas = _extraer_fuentes(res)
             return {
                 "texto": _restaurar_nombres(res.text, mapa_ciego),
-                "fuentes": fuentes,
-                "consultas_web": consultas,
+                "fuentes": fuentes_web,
+                "consultas_web": [consulta_web] if consulta_web else [],
+                "motores_web_ok": motores_ok,
+                "motores_web_error": motores_error,
                 "mapa_ciego": mapa_ciego,
-                "web_activa": True,
-                "error_web": ""
+                "web_activa": not web_omitida,
+                "web_desactivada": datos_web is None,
+                "error_web": " | ".join(motores_error) if motores_error else ""
             }
         except Exception as e:
             ultimo_error = e
-            error_web = _extraer_error_corto(e)
-            es_temporal = any(k in error_web.lower() for k in ("503", "429", "timeout", "unavailable", "connection", "vacía"))
-            if intento == 0 and es_temporal:
-                time.sleep(1.5)
-                continue
-            break
-
-    if forzar_web:
-        raise ultimo_error
-
-    for intento in range(2):
-        try:
-            res = client.models.generate_content(
-                model="gemini-3.5-flash-lite",
-                contents=prompt_usuario,
-                config=config_sin_web
-            )
-            if not res.text:
-                raise ValueError("NAOKO devolvió una respuesta vacía")
-            return {
-                "texto": _restaurar_nombres(res.text, mapa_ciego),
-                "fuentes": [],
-                "consultas_web": [],
-                "mapa_ciego": mapa_ciego,
-                "web_activa": False,
-                "error_web": error_web
-            }
-        except Exception as e2:
-            ultimo_error = e2
+            if _es_error_cuota_o_auth(e):
+                break
             if intento == 0:
                 time.sleep(1.5)
-    raise ultimo_error
+    raise RuntimeError(_resumir_error_gemini(ultimo_error))
 
 # Registro en pestañas limpias + fuentes verificadas
 def mostrar_registro_deliberacion(turno):
     fuentes = turno.get("fuentes") or []
     consultas = turno.get("consultas_web") or []
+    motores_ok = turno.get("motores_web_ok") or []
+    motores_err = turno.get("motores_web_error") or []
+
     if fuentes:
-        with st.expander(f"🌐 Fuentes verificadas por NAOKO ({len(fuentes)})"):
+        with st.expander(f"🌐 Fuentes web consultadas ({len(fuentes)})"):
+            info_meta = []
             if consultas:
-                st.caption("Búsquedas: " + " • ".join(f"`{q}`" for q in consultas))
-            for f in fuentes:
-                st.markdown(f"- [{f['titulo']}]({f['url']})")
+                info_meta.append("Búsqueda: " + " • ".join(f"`{q}`" for q in consultas))
+            if motores_ok:
+                info_meta.append("Motores activos: " + ", ".join(motores_ok))
+            if info_meta:
+                st.caption(" | ".join(info_meta))
+            if motores_err:
+                st.caption("Avisos: " + " • ".join(motores_err))
+            for idx_f, f in enumerate(fuentes, 1):
+                etiquetas = []
+                if f.get("origen"):
+                    etiquetas.append(f["origen"])
+                if f.get("fecha"):
+                    etiquetas.append(f["fecha"])
+                sufijo = f" — *{', '.join(etiquetas)}*" if etiquetas else ""
+                st.markdown(f"- **`[F{idx_f}]`** [{f['titulo']}]({f['url']}){sufijo}")
+                if f.get("snippet"):
+                    st.caption(f["snippet"])
+    elif turno.get("web_desactivada"):
+        st.caption("ℹ️ Búsqueda web desactivada para esta consulta.")
+    elif turno.get("web_activa") is True:
+        detalle = f" — {' • '.join(motores_err)}" if motores_err else ""
+        st.caption(f"ℹ️ Se consultó la web pero no se obtuvieron fuentes relevantes{detalle}.")
     elif turno.get("web_activa") is False:
         detalle_web = f" — motivo: `{turno['error_web']}`" if turno.get("error_web") else ""
         st.caption(f"⚠️ Esta auditoría se ejecutó sin búsqueda web activa{detalle_web}.")
@@ -850,32 +1245,24 @@ def mostrar_registro_deliberacion(turno):
     etq_b = f"BALTHASAR {'✅' if b['ok'] else '❌'} {b['tiempo']}s"
     etq_c = f"CASPER {'✅' if c['ok'] else '❌'} {c['tiempo']}s"
 
-    enfoque_nodos = turno.get("enfoque", "MAGI")
-    enfoque_juez = turno.get("enfoque_juez", enfoque_nodos)
-    etq_n_m = "Enfoque neutro" if enfoque_nodos == "Neutro" else "Enfoque científico"
-    etq_n_b = "Enfoque neutro" if enfoque_nodos == "Neutro" else "Enfoque práctico"
-    etq_n_c = "Enfoque neutro" if enfoque_nodos == "Neutro" else "Enfoque crítico"
-
     with st.expander(f"📂 Registro de Deliberación ({etq_m} | {etq_b} | {etq_c})"):
         mapa = turno.get("mapa_ciego")
-        meta = f"Enfoque nodos: **{enfoque_nodos}** • Rúbrica NAOKO: **{enfoque_juez}**"
         if mapa:
             leyenda = " • ".join(f"**{k}** → {v}" for k, v in sorted(mapa.items()))
-            meta += f" • Orden ciego: {leyenda}"
-        st.caption(meta)
+            st.caption(f"Orden ciego evaluado por NAOKO: {leyenda}")
         tab1, tab2, tab3 = st.tabs([etq_m, etq_b, etq_c])
         with tab1:
-            st.caption(f"Motor: `{m['modelo']}` • {etq_n_m}")
+            st.caption(f"Motor: `{m['modelo']}`")
             if m.get("detalle_intentos") and len(m["detalle_intentos"]) > 1:
                 st.caption("Intentos: " + " → ".join(m["detalle_intentos"]))
             st.markdown(m["texto"])
         with tab2:
-            st.caption(f"Motor: `{b['modelo']}` • {etq_n_b}")
+            st.caption(f"Motor: `{b['modelo']}`")
             if b.get("detalle_intentos") and len(b["detalle_intentos"]) > 1:
                 st.caption("Intentos: " + " → ".join(b["detalle_intentos"]))
             st.markdown(b["texto"])
         with tab3:
-            st.caption(f"Motor: `{c['modelo']}` • {etq_n_c}")
+            st.caption(f"Motor: `{c['modelo']}`")
             if c.get("detalle_intentos") and len(c["detalle_intentos"]) > 1:
                 st.caption("Intentos: " + " → ".join(c["detalle_intentos"]))
             st.markdown(c["texto"])
@@ -883,12 +1270,8 @@ def mostrar_registro_deliberacion(turno):
 # 6. Interfaz principal del chat activo
 chat_id = st.session_state.chat_actual
 chat_activo = st.session_state.chats[chat_id]
-resumen_nodos = (
-    "MELCHIOR • BALTHASAR • CASPER (Prompts neutros)"
-    if modo_enfoque == "Neutro"
-    else "MELCHIOR (Científico) • BALTHASAR (Práctico) • CASPER (Crítico)"
-)
-st.caption(f"{resumen_nodos} → Juez: NAOKO (Ciego + Web) • **{modo_profundidad}** • **{modo_enfoque}**")
+etq_web_cabecera = "Web indep." if usar_web else "Sin web"
+st.caption(f"MELCHIOR • BALTHASAR • CASPER → Juez: NAOKO (Ciego + {etq_web_cabecera}) • **{modo_profundidad}**")
 
 for idx, turno in enumerate(chat_activo["mensajes"]):
     with st.chat_message("user"):
@@ -903,25 +1286,31 @@ for idx, turno in enumerate(chat_activo["mensajes"]):
             hubo_fallo = not (turno["melchior"]["ok"] and turno["balthasar"]["ok"] and turno["casper"]["ok"])
 
             def ejecutar_reauditoria():
-                with st.spinner(f"NAOKO está re-evaluando (modo {modo_enfoque}) con búsqueda web obligatoria..."):
+                with st.spinner("Buscando en fuentes independientes y re-auditando..."):
                     try:
+                        datos_web_frescos = buscar_web_independiente(
+                            turno["pregunta"],
+                            historial=chat_activo["mensajes"][:idx],
+                            forzar_web=True
+                        )
                         res_n = arbitrar_naoko(
                             turno["pregunta"],
                             turno["melchior"],
                             turno["balthasar"],
                             turno["casper"],
                             modo_profundidad,
-                            enfoque=modo_enfoque,
                             historial=chat_activo["mensajes"][:idx],
-                            forzar_web=True
+                            datos_web=datos_web_frescos
                         )
                         turno["veredicto"] = res_n["texto"]
                         turno["fuentes"] = res_n["fuentes"]
                         turno["consultas_web"] = res_n["consultas_web"]
+                        turno["motores_web_ok"] = res_n["motores_web_ok"]
+                        turno["motores_web_error"] = res_n["motores_web_error"]
                         turno["mapa_ciego"] = res_n["mapa_ciego"]
                         turno["web_activa"] = res_n["web_activa"]
+                        turno["web_desactivada"] = False
                         turno["error_web"] = res_n.get("error_web", "")
-                        turno["enfoque_juez"] = modo_enfoque
                         chat_activo["actualizado_ts"] = time.time()
                         chats_sync, err_save = guardar_historial_github(
                             usuario, st.session_state.chats, id_editado=chat_id
@@ -987,108 +1376,11 @@ if pregunta:
     with st.chat_message("assistant", avatar="⚖️"):
         estado_box = st.empty()
         estados = {"MELCHIOR": "⏳ esperando", "BALTHASAR": "⏳ esperando", "CASPER": "⏳ esperando"}
+        if usar_web:
+            estados["WEB"] = "⏳ buscando"
         estado_box.info(" • ".join(f"**{k}**: {v}" for k, v in estados.items()))
 
         resultados = {}
+        datos_web = None
         limite_total = time.time() + LIMITE_GLOBAL_NODOS
-        executor = ThreadPoolExecutor(max_workers=3)
-        try:
-            mapa_futuros = {
-                executor.submit(consultar_melchior, groq_key, historial_copia, pregunta, modo_profundidad, modo_enfoque): ("MELCHIOR", "openai/gpt-oss-120b"),
-                executor.submit(consultar_balthasar, groq_key, openrouter_key, historial_copia, pregunta, modelos_b, modo_profundidad, modo_enfoque): ("BALTHASAR", modelo_b_principal),
-                executor.submit(consultar_casper, groq_key, openrouter_key, historial_copia, pregunta, modelos_c, modelo_respaldo_groq, modo_profundidad, modo_enfoque, casper_offset): ("CASPER", modelos_c[0]),
-            }
-            restante = max(0.1, limite_total - time.time())
-            try:
-                for futuro in as_completed(mapa_futuros, timeout=restante):
-                    nombre, modelo_def = mapa_futuros[futuro]
-                    try:
-                        res = futuro.result()
-                    except Exception as e:
-                        res = {
-                            "texto": f"[ERROR EN {nombre}: {_extraer_error_corto(e)}]",
-                            "ok": False,
-                            "tiempo": round(max(0.0, LIMITE_GLOBAL_NODOS - max(0.0, limite_total - time.time())), 1),
-                            "modelo": modelo_def,
-                            "error_resumen": _extraer_error_corto(e),
-                            "detalle_intentos": []
-                        }
-                    resultados[nombre] = res
-                    estados[nombre] = f"{'✅' if res['ok'] else '❌'} {res['tiempo']}s"
-                    estado_box.info(" • ".join(f"**{k}**: {v}" for k, v in estados.items()))
-            except FuturesTimeout:
-                pass
-
-            for _, (nombre, modelo_def) in mapa_futuros.items():
-                if nombre not in resultados:
-                    resultados[nombre] = {
-                        "texto": f"[ERROR EN {nombre}: Tiempo límite global de {int(LIMITE_GLOBAL_NODOS)}s excedido]",
-                        "ok": False,
-                        "tiempo": round(LIMITE_GLOBAL_NODOS, 1),
-                        "modelo": modelo_def,
-                        "error_resumen": f"Tiempo límite global de {int(LIMITE_GLOBAL_NODOS)}s excedido",
-                        "detalle_intentos": []
-                    }
-                    estados[nombre] = f"⏱️ {int(LIMITE_GLOBAL_NODOS)}s"
-            estado_box.info(" • ".join(f"**{k}**: {v}" for k, v in estados.items()))
-        finally:
-            executor.shutdown(wait=False, cancel_futures=True)
-
-        r_melchior = resultados["MELCHIOR"]
-        r_balthasar = resultados["BALTHASAR"]
-        r_casper = resultados["CASPER"]
-
-        if not r_casper["ok"] or "respaldo Groq" in r_casper.get("modelo", ""):
-            st.session_state.casper_offset = casper_offset + 1
-
-        for nombre, res in (("MELCHIOR", r_melchior), ("BALTHASAR", r_balthasar), ("CASPER", r_casper)):
-            registrar_metrica(nombre, res["ok"], res["tiempo"])
-
-        with st.spinner(f"NAOKO está auditando a ciegas (modo {modo_enfoque}) y verificando datos..."):
-            try:
-                res_n = arbitrar_naoko(
-                    pregunta, r_melchior, r_balthasar, r_casper,
-                    modo_profundidad, enfoque=modo_enfoque,
-                    historial=historial_copia, forzar_web=False
-                )
-                veredicto_txt = res_n["texto"]
-                fuentes = res_n["fuentes"]
-                consultas_web = res_n["consultas_web"]
-                mapa_ciego = res_n["mapa_ciego"]
-                web_activa = res_n["web_activa"]
-                error_web = res_n.get("error_web", "")
-            except Exception as e:
-                veredicto_txt = f"❌ **Error en NAOKO (Gemini):** {e}"
-                fuentes = []
-                consultas_web = []
-                mapa_ciego = {}
-                web_activa = False
-                error_web = _extraer_error_corto(e)
-
-        nuevo_turno = {
-            "fecha": hora_actual(),
-            "pregunta": pregunta,
-            "veredicto": veredicto_txt,
-            "modo": modo_profundidad,
-            "enfoque": modo_enfoque,
-            "enfoque_juez": modo_enfoque,
-            "fuentes": fuentes,
-            "consultas_web": consultas_web,
-            "mapa_ciego": mapa_ciego,
-            "web_activa": web_activa,
-            "error_web": error_web,
-            "melchior": r_melchior,
-            "balthasar": r_balthasar,
-            "casper": r_casper
-        }
-        chat_activo["mensajes"].append(nuevo_turno)
-        chat_activo["actualizado_ts"] = time.time()
-
-        chats_sync, err_save = guardar_historial_github(
-            usuario, st.session_state.chats, id_editado=chat_id
-        )
-        st.session_state.chats = chats_sync
-        if err_save:
-            st.toast(err_save, icon="⚠️")
-
-        st.rerun()
+        executor = Thread
