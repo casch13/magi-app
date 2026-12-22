@@ -17,6 +17,7 @@ from html.parser import HTMLParser
 from urllib.parse import parse_qs, urlparse
 import httpx
 import streamlit as st
+import streamlit.components.v1 as components
 from google import genai
 from google.genai import types
 from openai import OpenAI
@@ -49,6 +50,12 @@ MAX_TOKENS_CONCISO = 1500
 MAX_TOKENS_DETALLADO = 2600
 
 MODELOS_NAOKO = ("gemini-3.5-flash-lite", "gemini-2.5-flash")
+
+CONSULTAS_RAPIDAS = (
+    ("Comparar opciones", "Compara pros, contras y casos de uso entre dos alternativas técnicas actuales."),
+    ("Verificar dato actual", "Verifica con evidencia reciente el estado y los datos clave de este tema."),
+    ("Resumen técnico", "Resume de forma precisa los fundamentos, riesgos y limitaciones de este sistema."),
+)
 
 REGION_DDG = "cl-es"
 IDIOMA_NOTICIAS = "es-419"
@@ -100,6 +107,32 @@ def cambiar_tema():
     st.rerun()
 
 tema_magi.aplicar_tema_magi(st.session_state.tema)
+
+def enfocar_campo_usuario_login():
+    components.html(
+        """
+        <script>
+        (function() {
+            const doc = window.parent ? window.parent.document : document;
+            let intentos = 0;
+            const timer = setInterval(() => {
+                intentos += 1;
+                const inputs = doc.querySelectorAll('[data-testid="stForm"] input[type="text"]');
+                const target = Array.from(inputs).find((el) => el.offsetParent !== null);
+                if (target) {
+                    if (doc.activeElement !== target) {
+                        target.focus({ preventScroll: true });
+                    }
+                    clearInterval(timer);
+                } else if (intentos >= 25) {
+                    clearInterval(timer);
+                }
+            }, 120);
+        })();
+        </script>
+        """,
+        height=0,
+    )
 
 # --- Autenticación y sesión persistente ---
 def obtener_usuarios_secrets():
@@ -516,8 +549,6 @@ def inicializar_chats_usuario(usuario):
         st.toast(f"Sync: {err}", icon="⚠️")
     if not isinstance(chats, dict):
         chats = {}
-
-    # Si ya existe un chat vacío sin usar, lo reutiliza para no acumular "Nueva conversación"
     id_vacio = next((cid for cid, d in chats.items() if not (d.get("mensajes") or [])), None)
     if not id_vacio:
         id_vacio = str(uuid.uuid4())
@@ -527,10 +558,8 @@ def inicializar_chats_usuario(usuario):
             "actualizado_ts": time.time(),
             "mensajes": []
         }
-
     st.session_state.chats = chats
     st.session_state.chat_actual = id_vacio
-
 
 # --- Panel Admin ---
 def mostrar_panel_admin(usuarios_validos, admins):
@@ -636,6 +665,7 @@ if not st.session_state.usuario_actual:
                     st.rerun()
                 else:
                     st.error("Credenciales inválidas.")
+        enfocar_campo_usuario_login()
     st.stop()
 
 usuario = st.session_state.usuario_actual
@@ -698,7 +728,21 @@ with st.sidebar:
                     st.caption(f"**{nom}**: {round(m['ok'] / m['total'] * 100)}% • ~{round(m['suma_tiempo'] / m['total'], 1)}s")
     st.divider()
     st.caption("HISTORIAL SINCRONIZADO")
-    for cid, dat in list(st.session_state.chats.items())[::-1]:
+    filtro_hist = st.text_input(
+        "Buscar chat",
+        placeholder="Filtrar por título...",
+        key="buscar_historial",
+        label_visibility="collapsed",
+    ).strip().lower()
+    items_hist = list(st.session_state.chats.items())[::-1]
+    if filtro_hist:
+        items_hist = [
+            (cid, dat) for cid, dat in items_hist
+            if filtro_hist in str(dat.get("titulo", "")).lower() or filtro_hist in str(dat.get("fecha", "")).lower()
+        ]
+    if not items_hist:
+        st.caption("Sin chats que coincidan.")
+    for cid, dat in items_hist:
         c_ch, c_dl = st.columns([7, 2], gap="small", vertical_alignment="center")
         es_sel = (cid == st.session_state.chat_actual and st.session_state.vista_actual == "chat")
         if c_ch.button(dat["titulo"], key=f"sel_{cid}", use_container_width=True, type="primary" if es_sel else "secondary"):
@@ -969,8 +1013,13 @@ def mostrar_registro(turno):
 # --- Chat principal ---
 chat_act = st.session_state.chats[st.session_state.chat_actual]
 tema_magi.render_topbar(modo_profundidad, usar_web, st.session_state.tema)
+consulta_rapida = None
 if not chat_act["mensajes"]:
     tema_magi.render_empty_chat()
+    cols_qr = st.columns(len(CONSULTAS_RAPIDAS))
+    for col_q, (etq_q, prompt_q) in zip(cols_qr, CONSULTAS_RAPIDAS):
+        if col_q.button(etq_q, key=f"qr_{etq_q}", use_container_width=True):
+            consulta_rapida = prompt_q
 
 for idx, turno in enumerate(chat_act["mensajes"]):
     with st.chat_message("user", avatar="👤"):
@@ -1014,7 +1063,7 @@ for idx, turno in enumerate(chat_act["mensajes"]):
                     st.rerun()
 
 q_in = st.chat_input("Escribe tu consulta para MAGI...")
-pregunta = st.session_state.reintentar_texto or q_in
+pregunta = st.session_state.reintentar_texto or consulta_rapida or q_in
 st.session_state.reintentar_texto = None
 
 if pregunta:
