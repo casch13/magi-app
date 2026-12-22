@@ -1,58 +1,163 @@
+import base64
+import json
 import time
 import uuid
-import streamlit as st
+from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor
+import httpx
+import streamlit as st
 from google import genai
 from google.genai import types
 from openai import OpenAI
 
+try:
+    from zoneinfo import ZoneInfo
+    TZ_LOCAL = ZoneInfo("America/Santiago")
+except Exception:
+    TZ_LOCAL = None
+
 # Configuración de la página
 st.set_page_config(page_title="MAGI", page_icon="⚖️", layout="wide")
 
-# 1. Control de acceso con PIN (funciona con Enter o botón)
-if "autenticado" not in st.session_state:
-    st.session_state.autenticado = False
+REPO_HISTORIAL = "casch13/magi-historial"
 
-if not st.session_state.autenticado:
+def hora_actual():
+    ahora = datetime.now(TZ_LOCAL) if TZ_LOCAL else datetime.now()
+    return ahora.strftime("%d/%m %H:%M")
+
+# --- Funciones de sincronización con GitHub (Historial en la nube) ---
+def _headers_github():
+    return {
+        "Authorization": f"Bearer {st.secrets['GITHUB_HISTORIAL_TOKEN']}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28"
+    }
+
+def cargar_historial_github(usuario):
+    url = f"https://api.github.com/repos/{REPO_HISTORIAL}/contents/historial_{usuario}.json"
+    try:
+        r = httpx.get(url, headers=_headers_github(), timeout=10.0)
+        if r.status_code == 200:
+            contenido_b64 = r.json().get("content", "")
+            datos = json.loads(base64.b64decode(contenido_b64).decode("utf-8"))
+            if isinstance(datos, dict) and datos:
+                return datos, None
+        elif r.status_code == 404:
+            return {}, None
+        else:
+            return {}, f"Error al leer historial (HTTP {r.status_code})"
+    except Exception as e:
+        return {}, f"Error de conexión al leer historial: {e}"
+    return {}, None
+
+def guardar_historial_github(usuario, chats):
+    url = f"https://api.github.com/repos/{REPO_HISTORIAL}/contents/historial_{usuario}.json"
+    headers = _headers_github()
+    try:
+        # Obtiene el SHA actual si el archivo ya existe (evita conflictos entre dispositivos)
+        sha = None
+        r_get = httpx.get(url, headers=headers, timeout=10.0)
+        if r_get.status_code == 200:
+            sha = r_get.json().get("sha")
+
+        contenido_str = json.dumps(chats, ensure_ascii=False, indent=2)
+        contenido_b64 = base64.b64encode(contenido_str.encode("utf-8")).decode("utf-8")
+
+        payload = {
+            "message": f"Sync historial {usuario} ({hora_actual()})",
+            "content": contenido_b64
+        }
+        if sha:
+            payload["sha"] = sha
+
+        r_put = httpx.put(url, headers=headers, json=payload, timeout=15.0)
+        if r_put.status_code not in (200, 201):
+            return f"No se pudo guardar en GitHub (HTTP {r_put.status_code})"
+        return None
+    except Exception as e:
+        return f"Error al sincronizar historial: {e}"
+
+def inicializar_chats_usuario(usuario):
+    chats, err = cargar_historial_github(usuario)
+    if err:
+        st.toast(err, icon="⚠️")
+    if not chats:
+        primer_id = str(uuid.uuid4())
+        chats = {
+            primer_id: {
+                "titulo": "Nueva conversación",
+                "fecha": hora_actual(),
+                "mensajes": []
+            }
+        }
+    st.session_state.chats = chats
+    st.session_state.chat_actual = list(chats.keys())[-1]
+
+# 1. Control de acceso con Usuario y Contraseña (funciona con Enter o botón)
+if "usuario_actual" not in st.session_state:
+    st.session_state.usuario_actual = None
+
+if not st.session_state.usuario_actual:
     st.title("⚖️ MAGI")
-    with st.form("form_pin"):
-        pin = st.text_input("Ingresa tu PIN de acceso:", type="password")
-        entrar = st.form_submit_button("Entrar", type="primary")
+    st.caption("Acceso restringido • Inicia sesión para cargar tu historial sincronizado")
+    with st.form("form_login"):
+        usuario_in = st.text_input("Usuario:").strip().lower()
+        password_in = st.text_input("Contraseña:", type="password")
+        entrar = st.form_submit_button("Iniciar sesión", type="primary")
         if entrar:
-            if pin == st.secrets["MI_PIN"]:
-                st.session_state.autenticado = True
+            usuarios_validos = {k.lower(): v for k, v in st.secrets["USUARIOS"].items()}
+            if usuario_in in usuarios_validos and usuarios_validos[usuario_in] == password_in:
+                st.session_state.usuario_actual = usuario_in
+                with st.spinner("Cargando historial sincronizado..."):
+                    inicializar_chats_usuario(usuario_in)
                 st.rerun()
             else:
-                st.error("PIN incorrecto.")
+                st.error("Usuario o contraseña incorrectos.")
     st.stop()
 
-# 2. Gestión de múltiples conversaciones (estilo Gemini)
-if "chats" not in st.session_state:
-    primer_id = str(uuid.uuid4())
-    st.session_state.chats = {
-        primer_id: {"titulo": "Nueva conversación", "mensajes": []}
-    }
-    st.session_state.chat_actual = primer_id
+usuario = st.session_state.usuario_actual
+
+if "chats" not in st.session_state or not st.session_state.chats:
+    inicializar_chats_usuario(usuario)
 
 if "reintentar_texto" not in st.session_state:
     st.session_state.reintentar_texto = None
 
 def crear_nuevo_chat():
     nuevo_id = str(uuid.uuid4())
-    st.session_state.chats[nuevo_id] = {"titulo": "Nueva conversación", "mensajes": []}
+    st.session_state.chats[nuevo_id] = {
+        "titulo": "Nueva conversación",
+        "fecha": hora_actual(),
+        "mensajes": []
+    }
     st.session_state.chat_actual = nuevo_id
 
 def exportar_chat_md(chat):
-    lineas = [f"# MAGI - {chat['titulo']}\n"]
+    lineas = [f"# MAGI - {chat['titulo']} ({chat.get('fecha', '')})\n"]
     for i, m in enumerate(chat["mensajes"], 1):
-        lineas.append(f"## Consulta {i}\n**Usuario:** {m['pregunta']}\n")
+        fecha_m = f" [{m.get('fecha', '')}]" if m.get("fecha") else ""
+        lineas.append(f"## Consulta {i}{fecha_m}\n**Usuario:** {m['pregunta']}\n")
         lineas.append(f"### Veredicto de NAOKO\n{m['veredicto']}\n")
         lineas.append("---\n")
     return "\n".join(lineas)
 
-# Barra lateral: Controles, modo de profundidad e historial
+# 2. Barra lateral: Usuario, sincronización, modo e historial
 with st.sidebar:
     st.title("⚖️ MAGI")
+    st.caption(f"👤 Sesión: **{usuario}**")
+
+    col_sync, col_out = st.columns(2)
+    with col_sync:
+        if st.button("🔄 Sincronizar", use_container_width=True, help="Recargar historial desde la nube"):
+            inicializar_chats_usuario(usuario)
+            st.toast("Historial sincronizado", icon="✅")
+            st.rerun()
+    with col_out:
+        if st.button("🚪 Salir", use_container_width=True):
+            for clave in ("usuario_actual", "chats", "chat_actual", "reintentar_texto"):
+                st.session_state.pop(clave, None)
+            st.rerun()
+
     if st.button("➕ Nueva conversación", use_container_width=True, type="primary"):
         crear_nuevo_chat()
         st.rerun()
@@ -77,18 +182,20 @@ with st.sidebar:
         )
 
     st.divider()
-    st.caption("Conversaciones de esta sesión")
+    st.caption("Historial sincronizado")
 
     for cid, datos in list(st.session_state.chats.items())[::-1]:
         col_chat, col_del = st.columns([5, 1])
         es_actual = (cid == st.session_state.chat_actual)
+        fecha_tag = f" ({datos['fecha']})" if datos.get("fecha") else ""
         etiqueta = f"💬 {datos['titulo']}"
         with col_chat:
             if st.button(
                 etiqueta,
                 key=f"sel_{cid}",
                 use_container_width=True,
-                type="secondary" if not es_actual else "primary"
+                type="secondary" if not es_actual else "primary",
+                help=f"Creado: {fecha_tag.strip(' ()')}"
             ):
                 st.session_state.chat_actual = cid
                 st.rerun()
@@ -98,6 +205,9 @@ with st.sidebar:
                     del st.session_state.chats[cid]
                     if st.session_state.chat_actual == cid:
                         st.session_state.chat_actual = list(st.session_state.chats.keys())[-1]
+                    err_save = guardar_historial_github(usuario, st.session_state.chats)
+                    if err_save:
+                        st.toast(err_save, icon="⚠️")
                     st.rerun()
 
 # 3. Perfiles de razonamiento con formato estrictamente unificado
@@ -124,7 +234,6 @@ def armar_mensajes(perfil, historial, pregunta_actual, modo):
     mensajes.append({"role": "user", "content": pregunta_actual})
     return mensajes
 
-# Detectar modelo alternativo de Groq una sola vez por sesión
 def obtener_modelo_balthasar():
     if "modelo_balthasar" not in st.session_state:
         try:
@@ -300,7 +409,7 @@ def arbitrar_naoko(pregunta, r_m, r_b, r_c, modo):
                 time.sleep(2)
     raise ultimo_error
 
-# Función auxiliar para dibujar el registro en pestañas limpias
+# Registro en pestañas limpias
 def mostrar_registro_deliberacion(turno):
     m, b, c = turno["melchior"], turno["balthasar"], turno["casper"]
     etq_m = f"MELCHIOR {'✅' if m['ok'] else '❌'} {m['tiempo']}s"
@@ -323,23 +432,24 @@ def mostrar_registro_deliberacion(turno):
 chat_activo = st.session_state.chats[st.session_state.chat_actual]
 st.caption(f"MELCHIOR (Científico) • BALTHASAR (Práctico) • CASPER (Crítico) → Juez: NAOKO (Gemini + Web) • Modo: **{modo_profundidad}**")
 
-# Mostrar historial del chat actual
 for idx, turno in enumerate(chat_activo["mensajes"]):
     with st.chat_message("user"):
+        if turno.get("fecha"):
+            st.caption(turno["fecha"])
         st.markdown(turno["pregunta"])
     with st.chat_message("assistant", avatar="⚖️"):
         st.markdown(turno["veredicto"])
         mostrar_registro_deliberacion(turno)
 
-        # Botón de reintento rápido solo si algún nodo falló en el último mensaje
         hubo_fallo = not (turno["melchior"]["ok"] and turno["balthasar"]["ok"] and turno["casper"]["ok"])
         if hubo_fallo and idx == len(chat_activo["mensajes"]) - 1:
             if st.button("🔄 Reintentar consulta para buscar 3/3", key=f"retry_{idx}"):
                 st.session_state.reintentar_texto = turno["pregunta"]
                 chat_activo["mensajes"].pop()
+                guardar_historial_github(usuario, st.session_state.chats)
                 st.rerun()
 
-# Entrada de chat (envía directo con Enter o botón)
+# Entrada de chat
 pregunta_usuario = st.chat_input("Escribe tu consulta para MAGI...")
 pregunta = st.session_state.reintentar_texto or pregunta_usuario
 if st.session_state.reintentar_texto:
@@ -348,10 +458,12 @@ if st.session_state.reintentar_texto:
 if pregunta:
     if len(chat_activo["mensajes"]) == 0:
         chat_activo["titulo"] = pregunta[:28] + ("..." if len(pregunta) > 28 else "")
+        chat_activo["fecha"] = hora_actual()
 
     modelo_b = obtener_modelo_balthasar()
 
     with st.chat_message("user"):
+        st.caption(hora_actual())
         st.markdown(pregunta)
 
     with st.chat_message("assistant", avatar="⚖️"):
@@ -372,6 +484,7 @@ if pregunta:
                 veredicto = f"❌ **Error en NAOKO (Gemini):** {e}"
 
         nuevo_turno = {
+            "fecha": hora_actual(),
             "pregunta": pregunta,
             "veredicto": veredicto,
             "melchior": r_melchior,
@@ -379,4 +492,9 @@ if pregunta:
             "casper": r_casper
         }
         chat_activo["mensajes"].append(nuevo_turno)
+
+        err_save = guardar_historial_github(usuario, st.session_state.chats)
+        if err_save:
+            st.toast(err_save, icon="⚠️")
+
         st.rerun()
