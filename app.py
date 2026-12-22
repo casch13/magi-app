@@ -5,9 +5,9 @@ from google import genai
 from openai import OpenAI
 
 # Configuración de la página
-st.set_page_config(page_title="Sistema MAGI", page_icon="⚖️", layout="wide")
-st.title("⚖️ Sistema MAGI (3+1)")
-st.caption("MELCHIOR-1 (Groq/GPT-OSS) • BALTHASAR-2 (Groq/Auto) • CASPER-3 (OpenRouter) → Juez: NAOKO (Gemini)")
+st.set_page_config(page_title="MAGI", page_icon="⚖️", layout="wide")
+st.title("⚖️ MAGI")
+st.caption("MELCHIOR (Groq/GPT-OSS) • BALTHASAR (Groq/Auto) • CASPER (OpenRouter) → Juez: NAOKO (Gemini)")
 
 # 1. Control de acceso con PIN
 if "autenticado" not in st.session_state:
@@ -41,7 +41,7 @@ def consultar_melchior(pregunta):
         )
         return res.choices[0].message.content
     except Exception as e:
-        return f"[ERROR EN MELCHIOR-1: {e}]"
+        return f"[ERROR EN MELCHIOR: {e}]"
 
 def consultar_balthasar(pregunta):
     try:
@@ -49,7 +49,7 @@ def consultar_balthasar(pregunta):
             api_key=st.secrets["GROQ_API_KEY"],
             base_url="https://api.groq.com/openai/v1"
         )
-        # Busca automáticamente un modelo de texto activo en Groq distinto al de MELCHIOR-1
+        # Busca automáticamente un modelo de texto activo en Groq distinto al de MELCHIOR
         modelos = client.models.list().data
         ignorar = ("whisper", "tts", "guard", "playai", "orpheus", "safeguard", "compound", "openai/gpt-oss-120b")
         candidatos = [m.id for m in modelos if not any(x in m.id.lower() for x in ignorar)]
@@ -64,7 +64,7 @@ def consultar_balthasar(pregunta):
         )
         return f"*(Modelo usado: `{modelo_elegido}`)*\n\n" + res.choices[0].message.content
     except Exception as e:
-        return f"[ERROR EN BALTHASAR-2: {e}]"
+        return f"[ERROR EN BALTHASAR: {e}]"
 
 def consultar_casper(pregunta):
     try:
@@ -81,25 +81,26 @@ def consultar_casper(pregunta):
         )
         return res.choices[0].message.content
     except Exception as e:
-        return f"[ERROR EN CASPER-3: {e}]"
+        return f"[ERROR EN CASPER: {e}]"
 
 # 3. Función del Juez (NAOKO / Gemini) con reintento automático
 def arbitrar_naoko(pregunta, r_melchior, r_balthasar, r_casper):
     client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
     prompt_juez = f"""
-    Eres NAOKO, el núcleo auditor e integrador del sistema MAGI.
+    Eres NAOKO, el núcleo auditor e integrador de MAGI.
     Tu trabajo es analizar 3 respuestas independientes a una misma consulta, detectar contradicciones o alucinaciones y entregar una única respuesta veraz.
+    Cuando menciones a los nodos, llámalos exactamente MELCHIOR, BALTHASAR y CASPER (sin números).
 
     CONSULTA ORIGINAL:
     {pregunta}
 
-    --- RESPUESTA MELCHIOR-1 ---
+    --- RESPUESTA MELCHIOR ---
     {r_melchior}
 
-    --- RESPUESTA BALTHASAR-2 ---
+    --- RESPUESTA BALTHASAR ---
     {r_balthasar}
 
-    --- RESPUESTA CASPER-3 ---
+    --- RESPUESTA CASPER ---
     {r_casper}
 
     Entrega tu veredicto usando exactamente estas 3 secciones:
@@ -132,7 +133,7 @@ if st.button("Iniciar Deliberación MAGI", type="primary", use_container_width=T
     if not pregunta.strip():
         st.warning("Escribe una consulta primero.")
     else:
-        with st.spinner("Consultando a MELCHIOR-1, BALTHASAR-2 y CASPER-3 en paralelo..."):
+        with st.spinner("Consultando a MELCHIOR, BALTHASAR y CASPER en paralelo..."):
             with ThreadPoolExecutor() as executor:
                 f1 = executor.submit(consultar_melchior, pregunta)
                 f2 = executor.submit(consultar_balthasar, pregunta)
@@ -140,25 +141,4 @@ if st.button("Iniciar Deliberación MAGI", type="primary", use_container_width=T
                 
                 r_melchior = f1.result()
                 r_balthasar = f2.result()
-                r_casper = f3.result()
-
-        with st.spinner("NAOKO está auditando las respuestas y redactando el veredicto..."):
-            try:
-                veredicto = arbitrar_naoko(pregunta, r_melchior, r_balthasar, r_casper)
-                st.markdown(veredicto)
-            except Exception as e:
-                st.error(f"Error en NAOKO (Gemini): {e}")
-
-        st.divider()
-        st.subheader("📂 Registro de Deliberación (Respuestas originales)")
-        
-        col1, col2, col3 = st.columns(3)
-        with col1:
-            with st.expander("MELCHIOR-1 (GPT-OSS)"):
-                st.markdown(r_melchior)
-        with col2:
-            with st.expander("BALTHASAR-2 (Groq Auto)"):
-                st.markdown(r_balthasar)
-        with col3:
-            with st.expander("CASPER-3 (OpenRouter)"):
-                st.markdown(r_casper)
+                r_cas
