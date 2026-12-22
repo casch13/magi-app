@@ -35,11 +35,11 @@ REPO_HISTORIAL = "casch13/magi-historial"
 ARCHIVO_USO = "uso_sistema.json"
 DIAS_SESION_DEFAULT = 7
 
-# Tiempos, temperatura y límites optimizados (Fase 1)
+# Tiempos, temperatura y límites optimizados
 TEMPERATURA_NODOS = 0.2
 TIMEOUT_INTENTO = 14.0
-TIMEOUT_INTENTO_CASPER = 9.0
-LIMITE_GLOBAL_NODOS = 32.0
+TIMEOUT_INTENTO_CASPER = 6.5
+LIMITE_GLOBAL_NODOS = 28.0
 TIMEOUT_BUSQUEDA_WEB = 7.5
 TIMEOUT_BUSQUEDA_WEB_FORZADA = 10.0
 MAX_FUENTES_WEB = 8
@@ -48,7 +48,7 @@ MAX_LEN_SNIPPET = 500
 MAX_TOKENS_CONCISO = 1500
 MAX_TOKENS_DETALLADO = 2600
 
-MODELOS_NAOKO = ("gemini-2.5-flash", "gemini-3.5-flash-lite")
+MODELOS_NAOKO = ("gemini-3.5-flash-lite", "gemini-2.5-flash")
 
 REGION_DDG = "cl-es"
 IDIOMA_NOTICIAS = "es-419"
@@ -704,7 +704,7 @@ if st.session_state.vista_actual == "admin" and es_admin:
     mostrar_panel_admin(usuarios_validos, admins)
     st.stop()
 
-# --- Selección curada de modelos (Fase 1) ---
+# --- Selección curada de modelos ---
 def _puntuar_modelo_casper(mid):
     low = mid.lower()
     if "deepseek" in low:
@@ -745,7 +745,7 @@ def _cargar_modelos_casper(ork):
             and not any(x in m["id"].lower() for x in excluir)
         ]
         free.sort(key=_puntuar_modelo_casper)
-        return free[:5] + ["openrouter/free"]
+        return free[:4] + ["openrouter/free"]
     except Exception:
         return ["openrouter/free"]
 
@@ -808,13 +808,10 @@ def consultar_balthasar(gk, ork, hist, q, mods, modo):
 def consultar_casper(gk, ork, hist, q, mods_or, fb_groq, modo, offset=0):
     t0, mt, det = time.time(), _max_tok(modo), []
     conc = [m for m in mods_or if m != "openrouter/free"]
-    if conc:
-        off = offset % len(conc)
-        conc = conc[off:] + conc[:off]
-    tries = [
-        (ork, "https://openrouter.ai/api/v1", conc[0] if conc else "openrouter/free", "", TIMEOUT_INTENTO_CASPER),
-        (ork, "https://openrouter.ai/api/v1", "openrouter/free", "", TIMEOUT_INTENTO_CASPER),
-    ]
+    primero = conc[offset % len(conc)] if conc else "openrouter/free"
+    tries = [(ork, "https://openrouter.ai/api/v1", primero, "", TIMEOUT_INTENTO_CASPER)]
+    if primero != "openrouter/free":
+        tries.append((ork, "https://openrouter.ai/api/v1", "openrouter/free", "", TIMEOUT_INTENTO_CASPER))
     if fb_groq:
         tries.append((gk, "https://api.groq.com/openai/v1", fb_groq, " (respaldo Groq)", 8.0))
     for key, url, mod, suf, tl in tries:
@@ -825,9 +822,8 @@ def consultar_casper(gk, ork, hist, q, mods_or, fb_groq, modo, offset=0):
             det.append(f"{mod + suf}:{_err(e)}")
     return {"texto": f"[ERROR CASPER] {' | '.join(det)}", "ok": False, "tiempo": round(time.time() - t0, 1), "modelo": tries[0][2], "error_resumen": det[-1], "detalle_intentos": det}
 
-# --- NAOKO (Juez a ciegas con respaldo entre modelos Gemini) ---
-def arbitrar_naoko(q, rm, rb, rc, modo, hist=None, datos_web=None):
-    client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
+# --- NAOKO (Juez a ciegas con respaldo Gemini + Groq) ---
+def _armar_prompt_naoko(q, rm, rb, rc, modo, hist=None, datos_web=None):
     pares = [("MELCHIOR", rm), ("BALTHASAR", rb), ("CASPER", rc)]
     random.shuffle(pares)
     mapa = {l: n for l, (n, _) in zip(("A", "B", "C"), pares)}
@@ -845,7 +841,31 @@ def arbitrar_naoko(q, rm, rb, rc, modo, hist=None, datos_web=None):
     )
     ctx = "\n".join(f"U:{h['pregunta']} -> {h['veredicto'][:300]}" for h in (hist or [])[-3:])
     prompt = (f"HISTORIAL:\n{ctx}\n\n" if ctx else "") + f"CONSULTA: {q}\n\n{bloques}" + (f"\n\nEVIDENCIA WEB:\n{ev}" if ev else "")
+    return mapa, fuentes, sys_p, prompt
 
+def _restaurar_ciego(texto, mapa):
+    txt = re.sub(
+        r"(?:\*\*|\[)?\bRESPUESTA\s+([ABC])\b(\s*:)?(?:\*\*|\])?",
+        lambda m: f"**{mapa.get(m.group(1).upper(), m.group(0))}{m.group(2) or ''}**",
+        texto or "",
+        flags=re.I
+    )
+    return re.sub(r"\b[Ll]a\s+(?=\*\*(?:MELCHIOR|BALTHASAR|CASPER)\b)", "", txt)
+
+def arbitrar_naoko(q, rm, rb, rc, modo, hist=None, datos_web=None, groq_key=None):
+    mapa, fuentes, sys_p, prompt = _armar_prompt_naoko(q, rm, rb, rc, modo, hist, datos_web)
+    meta_base = {
+        "fuentes": fuentes,
+        "consultas_web": [(datos_web or {}).get("consulta")] if (datos_web or {}).get("consulta") else [],
+        "motores_web_ok": (datos_web or {}).get("motores_ok") or [],
+        "motores_web_error": (datos_web or {}).get("motores_error") or [],
+        "mapa_ciego": mapa,
+        "web_activa": not bool((datos_web or {}).get("omitida", True)),
+        "web_desactivada": datos_web is None,
+        "error_web": " | ".join((datos_web or {}).get("motores_error") or [])
+    }
+
+    client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
     ultimo_err = None
     for modelo_n in MODELOS_NAOKO:
         try:
@@ -856,30 +876,27 @@ def arbitrar_naoko(q, rm, rb, rc, modo, hist=None, datos_web=None):
             )
             if not res.text:
                 raise ValueError("NAOKO devolvió una respuesta vacía")
-            txt = re.sub(
-                r"(?:\*\*|\[)?\bRESPUESTA\s+([ABC])\b(\s*:)?(?:\*\*|\])?",
-                lambda m: f"**{mapa.get(m.group(1).upper(), m.group(0))}{m.group(2) or ''}**",
-                res.text,
-                flags=re.I
-            )
-            txt = re.sub(r"\b[Ll]a\s+(?=\*\*(?:MELCHIOR|BALTHASAR|CASPER)\b)", "", txt)
-            return {
-                "texto": txt,
-                "modelo_naoko": modelo_n,
-                "fuentes": fuentes,
-                "consultas_web": [(datos_web or {}).get("consulta")] if (datos_web or {}).get("consulta") else [],
-                "motores_web_ok": (datos_web or {}).get("motores_ok") or [],
-                "motores_web_error": (datos_web or {}).get("motores_error") or [],
-                "mapa_ciego": mapa,
-                "web_activa": not bool((datos_web or {}).get("omitida", True)),
-                "web_desactivada": datos_web is None,
-                "error_web": " | ".join((datos_web or {}).get("motores_error") or [])
-            }
+            return {"texto": _restaurar_ciego(res.text, mapa), "modelo_naoko": modelo_n, **meta_base}
         except Exception as e:
             ultimo_err = e
-            if _es_cuota_o_auth(e) and modelo_n == MODELOS_NAOKO[-1]:
+            if _es_cuota_o_auth(e):
                 break
-            time.sleep(0.6)
+            time.sleep(0.4)
+
+    if groq_key:
+        try:
+            txt_g = _llamar_openai(
+                groq_key,
+                "https://api.groq.com/openai/v1",
+                "llama-3.3-70b-versatile",
+                [{"role": "system", "content": sys_p}, {"role": "user", "content": prompt}],
+                _max_tok(modo),
+                12.0
+            )
+            return {"texto": _restaurar_ciego(txt_g, mapa), "modelo_naoko": "llama-3.3-70b-versatile (respaldo Groq)", **meta_base}
+        except Exception as eg:
+            ultimo_err = eg
+
     raise RuntimeError(_err(ultimo_err))
 
 def mostrar_registro(turno):
@@ -962,7 +979,10 @@ for idx, turno in enumerate(chat_act["mensajes"]):
             if cols[-1].button("Re-auditar con web forzada", key=f"w_{idx}", use_container_width=True):
                 with st.spinner("Re-auditando..."):
                     dw = buscar_web_independiente(turno["pregunta"], chat_act["mensajes"][:idx], True)
-                    rn = arbitrar_naoko(turno["pregunta"], m_t, b_t, c_t, modo_profundidad, chat_act["mensajes"][:idx], dw)
+                    rn = arbitrar_naoko(
+                        turno["pregunta"], m_t, b_t, c_t, modo_profundidad,
+                        chat_act["mensajes"][:idx], dw, groq_key=st.secrets.get("GROQ_API_KEY")
+                    )
                     turno.update({
                         "veredicto": rn["texto"],
                         "modelo_naoko": rn.get("modelo_naoko", ""),
@@ -995,7 +1015,7 @@ if pregunta:
         st.session_state.modelos_casper = _cargar_modelos_casper(ork)
 
     mb, mc = st.session_state.modelos_balthasar, st.session_state.modelos_casper
-    fb_g = mb[1] if len(mb) > 1 and mb[1] != mb[0] else ("openai/gpt-oss-20b" if mb[0] != "openai/gpt-oss-20b" else None)
+    fb_g = "llama-3.1-8b-instant" if "llama-3.1-8b-instant" in mb else (mb[1] if len(mb) > 1 and mb[1] != mb[0] else "openai/gpt-oss-20b")
     off = st.session_state.casper_offset
     hist_c = list(chat_act["mensajes"])
 
@@ -1050,9 +1070,20 @@ if pregunta:
 
         with st.spinner("NAOKO auditando..."):
             try:
-                rn = arbitrar_naoko(pregunta, rm, rb, rc, modo_profundidad, hist_c, dw)
+                rn = arbitrar_naoko(pregunta, rm, rb, rc, modo_profundidad, hist_c, dw, groq_key=gk)
             except Exception as e:
-                rn = {"texto": f"❌ **Error en NAOKO:** {_err(e)}", "modelo_naoko": "", "fuentes": [], "mapa_ciego": {}, "web_activa": False, "web_desactivada": not usar_web}
+                rn = {
+                    "texto": f"❌ **Error en NAOKO:** {_err(e)}",
+                    "modelo_naoko": "",
+                    "fuentes": (dw or {}).get("fuentes") or [],
+                    "consultas_web": [(dw or {}).get("consulta")] if (dw or {}).get("consulta") else [],
+                    "motores_web_ok": (dw or {}).get("motores_ok") or [],
+                    "motores_web_error": (dw or {}).get("motores_error") or [],
+                    "mapa_ciego": {},
+                    "web_activa": bool(usar_web),
+                    "web_desactivada": not usar_web,
+                    "error_web": _err(e)
+                }
 
         turno = {
             "fecha": hora_actual(),
