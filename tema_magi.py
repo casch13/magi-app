@@ -1,5 +1,4 @@
 import html
-import math
 import re
 import streamlit as st
 
@@ -20,31 +19,30 @@ def _clasificar_estado(estado: str) -> str:
 def aplicar_tema_magi(tema: str = "oscuro") -> None:
     claro = _es_claro(tema)
 
-    bg_base = "#f6f7f9" if claro else "#0b0f14"
-    bg_dot = "rgba(15, 23, 42, 0.06)" if claro else "rgba(148, 163, 184, 0.07)"
-    sidebar_bg = "#eef1f5" if claro else "#0e131a"
-    panel_bg = "#ffffff" if claro else "#121822"
-    panel_alt = "#f8fafc" if claro else "#161d29"
-    border_col = "rgba(15, 23, 42, 0.14)" if claro else "rgba(148, 163, 184, 0.22)"
-    text_main = "#0f172a" if claro else "#f1f5f9"
-    text_muted = "#475569" if claro else "#94a3b8"
+    bg_base = "#f3f5f7" if claro else "#050608"
+    bg_grid = "rgba(15, 23, 42, 0.05)" if claro else "rgba(76, 111, 145, 0.06)"
+    sidebar_bg = "#e7ecf1" if claro else "#090c10"
+    panel_bg = "#ffffff" if claro else "#0c1016"
+    panel_alt = "#eef2f6" if claro else "#111720"
+    border_col = "rgba(184, 101, 39, 0.45)" if claro else "rgba(184, 101, 39, 0.58)"
+    text_main = "#0f172a" if claro else "#e8eef5"
+    text_muted = "#334155" if claro else "#8ea2b8"
 
-    accent_main = "#0369a1" if claro else "#7dd3fc"
-    accent_busy = "#b45309" if claro else "#d97757"
-    accent_ok = "#047857" if claro else "#34d399"
+    accent_copper = "#b86527" if claro else "#c86d28"
+    accent_slate = "#4c6f91" if claro else "#5b82a8"
+    accent_ok = "#0f766e" if claro else "#2dd4bf"
     accent_err = "#be123c" if claro else "#fb7185"
 
-    btn_bg = "#e2e8f0" if claro else "#1b2432"
-    btn_fg = "#0f172a" if claro else "#f1f5f9"
-    input_bg = "#ffffff" if claro else "#0f151f"
+    btn_bg = "#dde4ec" if claro else "#16202c"
+    btn_fg = "#0f172a" if claro else "#e8eef5"
+    input_bg = "#ffffff" if claro else "#0d1219"
 
-    font_sans = "'Space Grotesk', 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif"
     font_mono = "'JetBrains Mono', 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace"
 
     st.markdown(
         f"""
         <style>
-        @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600;700&family=JetBrains+Mono:wght@500;700;800&display=swap');
 
         :root {{
             --magi-bg: {bg_base};
@@ -54,12 +52,11 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             --magi-border: {border_col};
             --magi-text: {text_main};
             --magi-muted: {text_muted};
-            --magi-accent: {accent_main};
-            --magi-busy: {accent_busy};
+            --magi-copper: {accent_copper};
+            --magi-slate: {accent_slate};
             --magi-ok: {accent_ok};
             --magi-err: {accent_err};
-            --magi-font-sans: {font_sans};
-            --magi-font-mono: {font_mono};
+            --magi-font: {font_mono};
         }}
 
         [data-testid="stToolbar"],
@@ -76,10 +73,12 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
         [data-testid="stMain"],
         .main .block-container {{
             background-color: var(--magi-bg) !important;
-            background-image: radial-gradient({bg_dot} 1px, transparent 1px) !important;
-            background-size: 24px 24px !important;
+            background-image:
+                linear-gradient(to right, {bg_grid} 1px, transparent 1px),
+                linear-gradient(to bottom, {bg_grid} 1px, transparent 1px) !important;
+            background-size: 32px 32px !important;
             color: var(--magi-text) !important;
-            font-family: var(--magi-font-sans) !important;
+            font-family: var(--magi-font) !important;
         }}
 
         [data-testid="stHeader"] {{
@@ -112,7 +111,7 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
         [data-testid="stChatMessage"] {{
             background-color: var(--magi-panel) !important;
             border: 1px solid var(--magi-border) !important;
-            border-radius: 12px !important;
+            border-radius: 2px !important;
             color: var(--magi-text) !important;
         }}
 
@@ -139,21 +138,20 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             background-color: var(--magi-panel) !important;
             color: var(--magi-text) !important;
             border-color: var(--magi-border) !important;
-            border-radius: 10px !important;
         }}
 
         [data-testid="stForm"] {{
             background-color: var(--magi-panel) !important;
             border: 1px solid var(--magi-border) !important;
-            border-radius: 14px !important;
-            padding: 20px 22px !important;
+            border-radius: 2px !important;
+            padding: 18px 20px !important;
         }}
 
         [data-testid="stForm"] label,
         [data-testid="stForm"] [data-testid="stWidgetLabel"] p {{
-            color: var(--magi-muted) !important;
-            font-family: var(--magi-font-mono) !important;
-            font-size: 0.76rem !important;
+            color: var(--magi-copper) !important;
+            font-family: var(--magi-font) !important;
+            font-size: 0.78rem !important;
             letter-spacing: 0.1em !important;
         }}
 
@@ -164,7 +162,7 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             background-color: {input_bg} !important;
             color: var(--magi-text) !important;
             border-color: var(--magi-border) !important;
-            border-radius: 8px !important;
+            border-radius: 2px !important;
         }}
 
         .stButton > button,
@@ -174,24 +172,24 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             background-color: {btn_bg} !important;
             color: {btn_fg} !important;
             border: 1px solid var(--magi-border) !important;
-            border-radius: 8px !important;
-            font-family: var(--magi-font-sans) !important;
+            border-radius: 2px !important;
+            font-family: var(--magi-font) !important;
             font-weight: 600 !important;
             opacity: 1 !important;
         }}
 
         .stButton > button:hover,
         .stDownloadButton > button:hover {{
-            border-color: var(--magi-accent) !important;
-            color: var(--magi-accent) !important;
+            border-color: var(--magi-copper) !important;
+            color: var(--magi-copper) !important;
         }}
 
         .stButton > button[kind="primary"],
         .stDownloadButton > button[kind="primary"],
         [data-testid="stBaseButton-primary"] {{
-            background-color: var(--magi-accent) !important;
-            color: {"#ffffff" if claro else "#081018"} !important;
-            border-color: var(--magi-accent) !important;
+            background-color: var(--magi-copper) !important;
+            color: #07090c !important;
+            border-color: var(--magi-copper) !important;
             font-weight: 700 !important;
         }}
 
@@ -200,90 +198,89 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             align-items: center;
             justify-content: space-between;
             gap: 12px;
-            padding: 12px 18px;
+            padding: 10px 16px;
             margin-bottom: 14px;
             background: var(--magi-panel);
             border: 1px solid var(--magi-border);
-            border-radius: 12px;
+            border-left: 4px solid var(--magi-copper);
         }}
 
         .magi-topbar-name {{
-            font-family: var(--magi-font-mono);
-            font-weight: 700;
-            letter-spacing: 0.12em;
-            color: var(--magi-accent);
-            font-size: 0.92rem;
+            font-family: var(--magi-font);
+            font-weight: 800;
+            letter-spacing: 0.16em;
+            color: var(--magi-copper);
+            font-size: 0.94rem;
         }}
 
         .magi-topbar-tag {{
-            font-family: var(--magi-font-mono);
+            font-family: var(--magi-font);
             color: var(--magi-muted);
             font-size: 0.76rem;
-            letter-spacing: 0.06em;
+            letter-spacing: 0.08em;
             margin-left: 8px;
         }}
 
         .magi-pill {{
-            font-family: var(--magi-font-mono);
+            font-family: var(--magi-font);
             font-size: 0.72rem;
-            font-weight: 600;
-            padding: 4px 10px;
-            border-radius: 999px;
-            border: 1px solid var(--magi-border);
+            font-weight: 700;
+            padding: 3px 10px;
+            border: 1px solid currentColor;
             white-space: nowrap;
         }}
 
         .magi-pill-ok {{
             color: var(--magi-ok);
-            background: rgba(52, 211, 153, 0.10);
+            background: rgba(45, 212, 191, 0.10);
         }}
 
         .magi-pill-amber {{
-            color: var(--magi-busy);
-            background: rgba(217, 119, 87, 0.12);
+            color: var(--magi-copper);
+            background: rgba(200, 109, 40, 0.14);
         }}
 
         .magi-login-banner, .magi-empty-box {{
             background: var(--magi-panel);
             border: 1px solid var(--magi-border);
-            border-radius: 14px;
-            padding: 20px 22px;
+            border-top: 3px solid var(--magi-copper);
+            padding: 16px 18px;
             margin: 10px 0 14px;
         }}
 
         .magi-login-title, .magi-empty-title {{
-            font-family: var(--magi-font-sans);
-            font-weight: 700;
-            letter-spacing: 0.08em;
-            color: var(--magi-text);
-            font-size: 1.2rem;
+            font-family: var(--magi-font);
+            font-weight: 800;
+            letter-spacing: 0.14em;
+            color: var(--magi-copper);
+            font-size: 1.15rem;
             margin-bottom: 4px;
         }}
 
         .magi-login-sub, .magi-empty-sub {{
             color: var(--magi-muted);
-            font-size: 0.9rem;
+            font-size: 0.86rem;
             line-height: 1.45;
         }}
 
         .magi-sidebar-brand {{
-            padding: 12px 14px;
+            padding: 10px 12px;
             margin-bottom: 10px;
             background: var(--magi-panel);
             border: 1px solid var(--magi-border);
-            border-radius: 10px;
+            border-left: 3px solid var(--magi-copper);
         }}
 
         .magi-sidebar-title {{
-            font-family: var(--magi-font-mono);
-            font-weight: 700;
-            letter-spacing: 0.16em;
-            color: var(--magi-accent);
+            font-family: var(--magi-font);
+            font-weight: 800;
+            letter-spacing: 0.18em;
+            color: var(--magi-copper);
             font-size: 1.05rem;
         }}
 
         .magi-sidebar-meta {{
-            font-family: var(--magi-font-mono);
+            font-family: var(--magi-font);
             font-size: 0.72rem;
             color: var(--magi-muted);
             margin-top: 2px;
@@ -292,14 +289,13 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
         .magi-triada-strip {{
             background: var(--magi-panel-alt);
             border: 1px solid var(--magi-border);
-            border-radius: 12px;
-            padding: 14px 16px;
+            padding: 12px 14px;
             margin: 6px 0 14px;
         }}
 
         .magi-triada-strip svg {{
             width: 100% !important;
-            max-width: 560px !important;
+            max-width: 680px !important;
             height: auto !important;
         }}
 
@@ -313,14 +309,13 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
         .magi-nodo-card {{
             background: var(--magi-panel-alt);
             border: 1px solid var(--magi-border);
-            border-radius: 10px;
             padding: 8px 12px;
-            font-family: var(--magi-font-mono);
+            font-family: var(--magi-font);
         }}
 
         .magi-nodo-card.is-ok {{ border-color: var(--magi-ok); }}
         .magi-nodo-card.is-err {{ border-color: var(--magi-err); }}
-        .magi-nodo-card.is-busy {{ border-color: var(--magi-busy); }}
+        .magi-nodo-card.is-busy {{ border-color: var(--magi-copper); }}
 
         .magi-nodo-name {{
             font-size: 0.7rem;
@@ -330,7 +325,7 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
 
         .magi-nodo-val {{
             font-size: 0.85rem;
-            font-weight: 600;
+            font-weight: 700;
             color: var(--magi-text);
             margin-top: 2px;
         }}
@@ -340,20 +335,13 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
     )
 
 
-def _hex_points(cx: float, cy: float, r: float) -> str:
-    return " ".join(
-        f"{cx + r * math.cos(math.radians(60 * i - 30)):.1f},{cy + r * math.sin(math.radians(60 * i - 30)):.1f}"
-        for i in range(6)
-    )
-
-
 def render_login_banner() -> None:
-    logo_estados = {"BALTHASAR": "⏳", "MELCHIOR": "⏳", "CASPER": "⏳"}
+    logo_estados = {"BALTHASAR": "⏳", "CASPER": "⏳", "MELCHIOR": "⏳"}
     logo_svg = render_triada_svg(logo_estados, compacta=True, animada=True, modo_logo=True)
     st.markdown(
         '<div class="magi-login-banner">'
-        '<div class="magi-login-title">MAGI</div>'
-        '<div class="magi-login-sub" style="margin-bottom:10px;">Tríada deliberativa con arbitraje ciego NAOKO.</div>'
+        '<div class="magi-login-title">MAGI // SYSTEM</div>'
+        '<div class="magi-login-sub" style="margin-bottom:8px;">FILE:MAGI_SYS · PRIORITY:AAA</div>'
         f'{logo_svg}</div>',
         unsafe_allow_html=True,
     )
@@ -364,14 +352,14 @@ def render_sidebar_brand(usuario: str, es_admin: bool) -> None:
     u_esc = html.escape(str(usuario or "").upper())
     st.markdown(
         f'<div class="magi-sidebar-brand"><div class="magi-sidebar-title">MAGI</div>'
-        f'<div class="magi-sidebar-meta">{u_esc} · {rol}</div></div>',
+        f'<div class="magi-sidebar-meta">{u_esc} // {rol}</div></div>',
         unsafe_allow_html=True,
     )
 
 
 def render_topbar(modo: str, usar_web: bool, tema: str) -> None:
     m_esc = html.escape(str(modo or "Directo").upper())
-    web_txt = "WEB ON" if usar_web else "WEB OFF"
+    web_txt = "WEB: ON" if usar_web else "WEB: OFF"
     web_cls = "magi-pill-ok" if usar_web else "magi-pill-amber"
     t_esc = html.escape(str(tema or "oscuro").upper())
     st.markdown(
@@ -384,8 +372,8 @@ def render_topbar(modo: str, usar_web: bool, tema: str) -> None:
 
 def render_empty_chat() -> None:
     st.markdown(
-        '<div class="magi-empty-box"><div class="magi-empty-title">Listo para deliberar</div>'
-        '<div class="magi-empty-sub">Envía una consulta para ejecutar la tríada y la auditoría de NAOKO.</div></div>',
+        '<div class="magi-empty-box"><div class="magi-empty-title">STANDBY // MAGI</div>'
+        '<div class="magi-empty-sub">Envía una consulta para deliberar en BALTHASAR-2, CASPER-3 y MELCHIOR-1.</div></div>',
         unsafe_allow_html=True,
     )
 
@@ -394,78 +382,94 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
     est = estados or {}
     claro = _es_claro(st.session_state.get("tema", "oscuro"))
 
-    texto_nodo = "#0f172a" if claro else "#f1f5f9"
-    fill_hex = "#ffffff" if claro else "#121822"
-    ring_bg = "#f1f5f9" if claro else "#0b0f14"
+    cobre = "#b86527" if claro else "#c86d28"
+    rail_cyan = "#0f766e" if claro else "#3e7b8a"
+    texto_bloque = "#0b1118" if claro else "#090d12"
+    marco_bg = "#f8fafc" if claro else "#050608"
 
-    paleta = {
-        "ok": ("#047857" if claro else "#34d399", "rgba(52,211,153,0.14)"),
-        "err": ("#be123c" if claro else "#fb7185", "rgba(251,113,133,0.16)"),
-        "busy": ("#b45309" if claro else "#d97757", "rgba(217,119,87,0.14)"),
+    fill_por_estado = {
+        "ok": "#3b8ea5" if claro else "#4d88a8",
+        "err": "#c95b6c" if claro else "#a94a5a",
+        "busy": "#5c7f9e" if claro else "#4c6f91",
     }
 
-    cx, cy = 240.0, 156.0
-    radio_orbita = 92.0
-    radio_hex = 52.0 if modo_logo else 56.0
-    nodos = [
-        ("BALTHASAR", -90.0, est.get("BALTHASAR", "⏳")),
-        ("MELCHIOR", 30.0, est.get("MELCHIOR", "⏳")),
-        ("CASPER", 150.0, est.get("CASPER", "⏳")),
-    ]
+    # Polígonos inspirados en el panel MAGI de Evangelion (arriba central + dos bases inferiores)
+    poly_balthasar = "220,24 440,24 440,192 365,244 295,244 220,192"
+    poly_casper = "36,248 242,248 242,388 36,388"
+    poly_melchior = "418,248 624,248 624,388 418,388"
 
-    coords = []
-    for nombre, ang_deg, val in nodos:
-        ang = math.radians(ang_deg)
-        coords.append((nombre, cx + radio_orbita * math.cos(ang), cy + radio_orbita * math.sin(ang), val))
-
-    # Triángulo sutil de unión entre los 3 hexágonos
-    tri_pts = " ".join(f"{x:.1f},{y:.1f}" for _, x, y, _ in coords)
-    conexiones = [f'<polygon points="{tri_pts}" fill="none" stroke="{"rgba(15,23,42,0.16)" if claro else "rgba(148,163,184,0.22)"}" stroke-width="1.2"/>']
-
-    activos = 0
-    hex_elems = []
-    for nombre, x, y, val in coords:
-        kind = "busy" if modo_logo else _clasificar_estado(val)
-        stroke, glow = paleta[kind]
-        if animada and kind == "busy":
-            activos += 1
-
-        size_map = {"BALTHASAR": 12.2, "MELCHIOR": 13.0, "CASPER": 14.6}
-        fs = size_map.get(nombre, 13.0) * (radio_hex / 56.0)
-
-        hex_elems.append(
-            '<g>'
-            f'<polygon points="{_hex_points(x, y, radio_hex + 4)}" fill="{glow}" stroke="none"/>'
-            f'<polygon points="{_hex_points(x, y, radio_hex)}" fill="{fill_hex}" stroke="{stroke}" stroke-width="2.2"/>'
-            f'<polygon points="{_hex_points(x, y, radio_hex - 6)}" fill="none" stroke="{stroke}" stroke-opacity="0.28" stroke-width="1"/>'
-            f'<text x="{x:.1f}" y="{y:.1f}" text-anchor="middle" dominant-baseline="central" '
-            f'fill="{texto_nodo}" font-size="{fs:.1f}" font-weight="700" letter-spacing="1.2" '
-            f'font-family="Space Grotesk, Inter, system-ui, sans-serif">{nombre}</text>'
-            '</g>'
+    def _pulso_bus(ruta: str, activo: bool, delay: float) -> str:
+        if not activo:
+            return ""
+        return (
+            f'<path d="{ruta}" stroke="#ffb347" stroke-width="4.2" stroke-linecap="square" fill="none" stroke-dasharray="14 38">'
+            f'<animate attributeName="stroke-dashoffset" from="0" to="-52" dur="0.95s" begin="{delay:.2f}s" repeatCount="indefinite"/>'
+            f'</path>'
         )
+
+    b_kind = "busy" if modo_logo else _clasificar_estado(est.get("BALTHASAR", "⏳"))
+    c_kind = "busy" if modo_logo else _clasificar_estado(est.get("CASPER", "⏳"))
+    m_kind = "busy" if modo_logo else _clasificar_estado(est.get("MELCHIOR", "⏳"))
+
+    b_busy = bool(animada and b_kind == "busy")
+    c_busy = bool(animada and c_kind == "busy")
+    m_busy = bool(animada and m_kind == "busy")
 
     auditando = "auditando" in str(est.get("NAOKO", "")).lower()
-    centro_activo = bool(animada and (activos > 0 or auditando))
-    centro_color = "#d97757" if activos > 0 else ("#0369a1" if claro else "#7dd3fc")
-    alto = 266 if (compacta or modo_logo) else 296
+    badge_txt = "審議中" if (b_busy or c_busy or m_busy or auditando) else "完了"
+    alto = 290 if (compacta or modo_logo) else 340
 
-    centro_svg = (
-        f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="18" fill="{ring_bg}" stroke="{centro_color}" stroke-opacity="0.35" stroke-width="1.2"/>'
-        + (
-            f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="14" fill="none" stroke="{centro_color}" stroke-width="2" stroke-dasharray="18 22">'
-            f'<animateTransform attributeName="transform" type="rotate" from="0 {cx:.1f} {cy:.1f}" to="360 {cx:.1f} {cy:.1f}" dur="1.8s" repeatCount="indefinite"/></circle>'
-            if centro_activo else ""
-        )
-        + f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="4.5" fill="{centro_color}"/>'
+    # Rieles superiores y conectores centrales hacia MAGI
+    rails_svg = (
+        f'<line x1="28" y1="42" x2="206" y2="42" stroke="{rail_cyan}" stroke-width="2.2"/>'
+        f'<line x1="28" y1="50" x2="206" y2="50" stroke="{rail_cyan}" stroke-width="2.2"/>'
+        f'<line x1="454" y1="42" x2="632" y2="42" stroke="{rail_cyan}" stroke-width="2.2"/>'
+        f'<line x1="454" y1="50" x2="632" y2="50" stroke="{rail_cyan}" stroke-width="2.2"/>'
+        f'<line x1="28" y1="138" x2="206" y2="138" stroke="{rail_cyan}" stroke-width="2.2"/>'
+        f'<line x1="28" y1="146" x2="206" y2="146" stroke="{rail_cyan}" stroke-width="2.2"/>'
+        f'<line x1="454" y1="138" x2="632" y2="138" stroke="{rail_cyan}" stroke-width="2.2"/>'
+        f'<line x1="454" y1="146" x2="632" y2="146" stroke="{rail_cyan}" stroke-width="2.2"/>'
+        # Conectores desde el núcleo MAGI hacia los 3 nodos
+        f'<path d="M 330 256 L 295 214" stroke="{cobre}" stroke-width="11" fill="none"/>'
+        f'<path d="M 330 256 L 365 214" stroke="{cobre}" stroke-width="11" fill="none"/>'
+        f'<path d="M 242 318 L 418 318" stroke="{cobre}" stroke-width="11" fill="none"/>'
+        f'{_pulso_bus("M 330 256 L 295 214", b_busy, 0.0)}'
+        f'{_pulso_bus("M 330 256 L 365 214", m_busy, 0.2)}'
+        f'{_pulso_bus("M 330 286 L 242 318", c_busy, 0.4)}'
+        f'{_pulso_bus("M 330 286 L 418 318", m_busy, 0.6)}'
+    )
+
+    meta_izq_svg = (
+        f'<text x="32" y="96" fill="{cobre}" font-size="28" font-weight="800" letter-spacing="4" font-family="monospace">提訴</text>'
+        f'<text x="32" y="128" fill="{cobre}" font-size="21" font-weight="700" letter-spacing="1.5" font-family="monospace">CODE:378</text>'
+        f'<text x="34" y="174" fill="{cobre}" font-size="11.5" font-weight="600" font-family="monospace">FILE:MAGI_SYS</text>'
+        f'<text x="34" y="189" fill="{cobre}" font-size="11.5" font-weight="600" font-family="monospace">EXTENTION:6008</text>'
+        f'<text x="34" y="204" fill="{cobre}" font-size="11.5" font-weight="600" font-family="monospace">EX_MODE:OFF</text>'
+        f'<text x="34" y="219" fill="{cobre}" font-size="11.5" font-weight="600" font-family="monospace">PRIORITY:AAA</text>'
+    )
+
+    meta_der_svg = (
+        f'<text x="462" y="96" fill="{cobre}" font-size="28" font-weight="800" letter-spacing="4" font-family="monospace">決議</text>'
+        f'<rect x="462" y="164" width="166" height="58" fill="none" stroke="{cobre}" stroke-width="2"/>'
+        f'<rect x="467" y="169" width="156" height="48" fill="none" stroke="{cobre}" stroke-width="1"/>'
+        f'<text x="545" y="202" text-anchor="middle" fill="{cobre}" font-size="25" font-weight="800" letter-spacing="3" font-family="monospace">{html.escape(badge_txt)}</text>'
+    )
+
+    bloques_svg = (
+        f'<polygon points="{poly_balthasar}" fill="{fill_por_estado[b_kind]}" stroke="{cobre}" stroke-width="2.5"/>'
+        f'<text x="330" y="168" text-anchor="middle" fill="{texto_bloque}" font-size="27" font-weight="800" letter-spacing="1.2" font-family="monospace">BALTHASAR-2</text>'
+        f'<polygon points="{poly_casper}" fill="{fill_por_estado[c_kind]}" stroke="{cobre}" stroke-width="2.5"/>'
+        f'<text x="139" y="325" text-anchor="middle" fill="{texto_bloque}" font-size="25" font-weight="800" letter-spacing="1.1" font-family="monospace">CASPER-3</text>'
+        f'<polygon points="{poly_melchior}" fill="{fill_por_estado[m_kind]}" stroke="{cobre}" stroke-width="2.5"/>'
+        f'<text x="521" y="325" text-anchor="middle" fill="{texto_bloque}" font-size="25" font-weight="800" letter-spacing="1.1" font-family="monospace">MELCHIOR-1</text>'
+        f'<text x="330" y="280" text-anchor="middle" fill="{cobre}" font-size="25" font-weight="800" letter-spacing="3" font-family="monospace">MAGI</text>'
     )
 
     return (
-        '<div style="display:flex;justify-content:center;width:100%;margin:2px 0 4px;">'
-        f'<svg viewBox="0 0 480 296" width="540" height="{alto}" style="width:100%;max-width:540px;height:auto;overflow:visible;">'
-        f'{"".join(conexiones)}'
-        f'{centro_svg}'
-        f'{"".join(hex_elems)}'
-        '</svg></div>'
+        f'<div style="display:flex;justify-content:center;width:100%;background:{marco_bg};padding:6px 4px;">'
+        f'<svg viewBox="0 0 660 412" width="660" height="{alto}" style="width:100%;max-width:660px;height:auto;overflow:visible;">'
+        f'{rails_svg}{meta_izq_svg}{meta_der_svg}{bloques_svg}'
+        f'</svg></div>'
     )
 
 
@@ -473,9 +477,15 @@ def render_panel_nodos(estados: dict) -> str:
     est = estados or {}
     orden = [k for k in ("MELCHIOR", "BALTHASAR", "CASPER", "WEB", "NAOKO") if k in est] or ["MELCHIOR", "BALTHASAR", "CASPER"]
 
+    etiquetas = {
+        "MELCHIOR": "MELCHIOR-1",
+        "BALTHASAR": "BALTHASAR-2",
+        "CASPER": "CASPER-3",
+    }
+
     cards = "".join(
         f'<div class="magi-nodo-card is-{_clasificar_estado(str(est.get(k, "⏳")))}">'
-        f'<div class="magi-nodo-name">{html.escape(k)}</div>'
+        f'<div class="magi-nodo-name">{html.escape(etiquetas.get(k, k))}</div>'
         f'<div class="magi-nodo-val">{html.escape(str(est.get(k, "⏳")))}</div></div>'
         for k in orden
     )
@@ -484,6 +494,6 @@ def render_panel_nodos(estados: dict) -> str:
     auditando = "auditando" in str(est.get("NAOKO", "")).lower()
     svg = render_triada_svg(est, compacta=False, animada=(hay_busy or auditando))
     return (
-        '<div class="magi-empty-box" style="padding:14px 16px;margin:4px 0 12px;">'
+        '<div class="magi-empty-box" style="padding:12px 14px;margin:4px 0 12px;">'
         f'{svg}<div class="magi-nodos-grid">{cards}</div></div>'
     )
