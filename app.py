@@ -44,16 +44,19 @@ COOLDOWN_OPENROUTER_CASPER_S = 180.0
 LIMITE_GLOBAL_NODOS = 28.0
 TIMEOUT_BUSQUEDA_WEB = 7.5
 TIMEOUT_BUSQUEDA_WEB_FORZADA = 10.0
+TIMEOUT_EXTRACTO_WEB = 3.0
+MAX_EXTRACTOS_WEB = 3
 MAX_FUENTES_WEB = 8
 MAX_FUENTES_WEB_FORZADA = 10
 MAX_LEN_SNIPPET = 500
-MAX_TOKENS_CONCISO = 1500
-MAX_TOKENS_DETALLADO = 2600
+MAX_LEN_EXTRACTO = 700
+MAX_TOKENS_CONCISO = 1700
+MAX_TOKENS_DETALLADO = 2900
 
 MODELOS_NAOKO = ("gemini-3.5-flash-lite",)
-MODELOS_NAOKO_GROQ = ("openai/gpt-oss-120b", "openai/gpt-oss-20b")
-MAX_TOKENS_NAOKO_CONCISO = 3200
-MAX_TOKENS_NAOKO_DETALLADO = 4600
+MODELOS_NAOKO_GROQ = ("openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b")
+MAX_TOKENS_NAOKO_CONCISO = 3400
+MAX_TOKENS_NAOKO_DETALLADO = 4800
 
 REGION_DDG = "cl-es"
 IDIOMA_NOTICIAS = "es-419"
@@ -207,7 +210,10 @@ def _ejecutar_con_timeout_real(fn, timeout_s):
     finally:
         ex.shutdown(wait=False, cancel_futures=True)
 
-# --- Búsqueda web independiente (DuckDuckGo + Wikipedia + Noticias RSS) ---
+def _limpiar_cooldowns_expirados(cd_map, ahora):
+    return {k: float(v) for k, v in (cd_map or {}).items() if float(v or 0.0) > ahora}
+
+# --- Búsqueda web independiente (DuckDuckGo + Wikipedia + Noticias RSS + extractos) ---
 def _limpiar_texto_web(txt, max_len=MAX_LEN_SNIPPET):
     limpio = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", str(txt or "")))).strip()
     return (limpio[:max_len].rsplit(" ", 1)[0].rstrip(".,;:") + "...") if len(limpio) > max_len else limpio
@@ -375,6 +381,54 @@ def _buscar_news(q, n):
         })
     return out, None
 
+def _extraer_texto_url(url):
+    u = str(url or "").strip()
+    if not u.startswith(("http://", "https://")):
+        return ""
+    low = u.lower()
+    if "news.google.com" in low or low.endswith((".pdf", ".zip", ".png", ".jpg", ".jpeg", ".webp")):
+        return ""
+    try:
+        r = httpx.get(
+            u,
+            headers={"User-Agent": UA_NAVEGADOR, "Accept": "text/html,application/xhtml+xml"},
+            timeout=TIMEOUT_EXTRACTO_WEB,
+            follow_redirects=True,
+        )
+        ctype = (r.headers.get("content-type") or "").lower()
+        if r.status_code != 200 or ("text/html" not in ctype and "xhtml" not in ctype):
+            return ""
+        raw = re.sub(r"(?is)<(script|style|nav|footer|header|noscript|aside)[^>]*>.*?</\1>", " ", r.text[:250_000])
+        txt = _limpiar_texto_web(raw, MAX_LEN_EXTRACTO)
+        return txt if len(txt) >= 120 else ""
+    except Exception:
+        return ""
+
+def _enriquecer_fuentes_con_extractos(fuentes, max_items=MAX_EXTRACTOS_WEB):
+    candidatos = [
+        (i, f["url"])
+        for i, f in enumerate(fuentes)
+        if f.get("url") and "news.google.com" not in str(f.get("url")).lower()
+    ][:max_items]
+    if not candidatos:
+        return fuentes
+    ex = ThreadPoolExecutor(max_workers=len(candidatos))
+    try:
+        futs = {ex.submit(_extraer_texto_url, url): idx for idx, url in candidatos}
+        for fu in as_completed(futs, timeout=TIMEOUT_EXTRACTO_WEB + 0.6):
+            idx = futs[fu]
+            try:
+                ext = fu.result()
+                if ext:
+                    fuentes[idx]["extracto"] = ext
+            except Exception:
+                pass
+    except FuturesTimeout:
+        pass
+    finally:
+        ex.shutdown(wait=False, cancel_futures=True)
+    return fuentes
+
 def buscar_web_independiente(pregunta, historial=None, forzar_web=False):
     t0 = time.time()
     q = construir_consulta_busqueda(pregunta, historial)
@@ -425,6 +479,10 @@ def buscar_web_independiente(pregunta, historial=None, forzar_web=False):
                         break
         if len(finales) >= max_f:
             break
+
+    if finales:
+        finales = _enriquecer_fuentes_con_extractos(finales, MAX_EXTRACTOS_WEB if not forzar_web else MAX_EXTRACTOS_WEB + 1)
+
     return {"fuentes": finales, "consulta": q, "motores_ok": ok, "motores_error": err, "tiempo": round(time.time() - t0, 1), "omitida": False}
 
 # --- GitHub sync y telemetría ---
@@ -449,6 +507,15 @@ def _leer_json_gh(name):
         return (dat if isinstance(dat, dict) else {}), d.get("sha"), None
     except Exception as e:
         return {}, None, str(e)
+
+def _leer_uso_gh_cacheado(ttl_s=20.0):
+    ahora = time.time()
+    cache = st.session_state.get("uso_gh_cache")
+    if cache and (ahora - float(cache.get("ts") or 0.0)) < ttl_s:
+        return cache.get("data") or {}
+    uso, _, _ = _leer_json_gh(ARCHIVO_USO)
+    st.session_state["uso_gh_cache"] = {"ts": ahora, "data": uso or {}}
+    return uso or {}
 
 def cargar_historial_github(u):
     datos, _, err = _leer_json_gh(f"historial_{u}.json")
@@ -585,6 +652,7 @@ def registrar_evento_uso(usuario, ev):
                 payload["sha"] = sha
             rp = httpx.put(url, headers={**_hdr_gh(), "Cache-Control": "no-cache"}, json=payload, timeout=12.0)
             if rp.status_code in (200, 201):
+                st.session_state["uso_gh_cache"] = {"ts": time.time(), "data": cur}
                 return
             if rp.status_code == 409:
                 time.sleep(0.35)
@@ -627,7 +695,7 @@ def mostrar_panel_perfil(usuario, es_admin, chats):
         unsafe_allow_html=True
     )
 
-    uso_raw, _, _ = _leer_json_gh(ARCHIVO_USO)
+    uso_raw = _leer_uso_gh_cacheado()
     tel = (uso_raw.get("usuarios") or {}).get(usuario) or {}
     chats_con_mensajes = {cid: d for cid, d in chats.items() if d.get("mensajes")}
     total_turnos = sum(len(d.get("mensajes") or []) for d in chats_con_mensajes.values())
@@ -658,7 +726,6 @@ def mostrar_panel_perfil(usuario, es_admin, chats):
         if denom > 0 and consensos_4_4 > 0:
             tasa_4_4 = f"{round((min(consensos_4_4, denom) / denom) * 100)}%"
         else:
-            # Respaldo con métricas de sesión si el JSON aún no tiene consenso acumulado
             metricas = st.session_state.get("metricas_nodos") or {}
             ratios = [
                 (m["ok"] / m["total"])
@@ -666,10 +733,7 @@ def mostrar_panel_perfil(usuario, es_admin, chats):
                 for m in [metricas.get(nom)]
                 if m and m.get("total")
             ]
-            if ratios:
-                tasa_4_4 = f"{round((sum(ratios) / len(ratios)) * 100)}%"
-            else:
-                tasa_4_4 = "—"
+            tasa_4_4 = f"{round((sum(ratios) / len(ratios)) * 100)}%" if ratios else "—"
 
     k1, k2, k3, k4 = st.columns(4)
     k1.metric("Chats guardados", len(chats_con_mensajes))
@@ -687,6 +751,64 @@ def mostrar_panel_perfil(usuario, es_admin, chats):
         st.caption(f"**Último inicio de sesión:** {tel.get('ultimo_login') or '—'}")
         st.caption(f"**Última actividad:** {tel.get('ultima_actividad') or '—'}")
         st.caption(f"**Duración de sesión:** {int(st.secrets.get('SESSION_DAYS', DIAS_SESION_DEFAULT))} días")
+
+    st.divider()
+    st.subheader("Motores de IA y respaldos")
+    st.caption(
+        "Cadena configurada por nodo en cada consulta (si un proveedor devuelve 429, "
+        "503 o timeout, se activa el respaldo automáticamente)."
+    )
+
+    ahora_p = time.time()
+    mb_act = st.session_state.get("modelos_balthasar") or ["qwen/qwen3.8-27b", "openai/gpt-oss-20b"]
+    mc_act = st.session_state.get("modelos_casper") or ["openrouter/free"]
+    fb_casper = (
+        "openai/gpt-oss-20b"
+        if "openai/gpt-oss-20b" in mb_act
+        else (mb_act[1] if len(mb_act) > 1 and mb_act[1] != mb_act[0] else "openai/gpt-oss-20b")
+    )
+    cd_rest = max(0, int(float(st.session_state.get("casper_or_cooldown_hasta") or 0.0) - ahora_p))
+    estado_casper = f"OR en cooldown ({cd_rest}s) → Groq directo" if cd_rest > 0 else "Rotación OR activa"
+
+    tabla_ias = [
+        {
+            "Nodo": "MELCHIOR",
+            "Rol": "Analítico / Técnico",
+            "Motor principal": "Groq: openai/gpt-oss-120b",
+            "Respaldo(s)": "Groq: openai/gpt-oss-20b",
+            "Estado": "Listo",
+        },
+        {
+            "Nodo": "BALTHASAR",
+            "Rol": "Crítico / Adversarial",
+            "Motor principal": f"Groq: {mb_act[0]}",
+            "Respaldo(s)": (
+                f"Groq: {mb_act[1]} / OpenRouter: openrouter/free"
+                if len(mb_act) > 1
+                else "OpenRouter: openrouter/free"
+            ),
+            "Estado": "Cargado" if "modelos_balthasar" in st.session_state else "Por defecto (se carga al consultar)",
+        },
+        {
+            "Nodo": "CASPER",
+            "Rol": "Práctico / Sistémico",
+            "Motor principal": (
+                "OpenRouter: " + ", ".join(m for m in mc_act if m != "openrouter/free")
+                if any(m != "openrouter/free" for m in mc_act)
+                else "OpenRouter: openrouter/free"
+            ),
+            "Respaldo(s)": f"OpenRouter: openrouter/free → Groq: {fb_casper}",
+            "Estado": estado_casper if "modelos_casper" in st.session_state else "Por defecto (se carga al consultar)",
+        },
+        {
+            "Nodo": "NAOKO",
+            "Rol": "Árbitro / Veredicto final",
+            "Motor principal": "Gemini: " + ", ".join(MODELOS_NAOKO),
+            "Respaldo(s)": "Groq: " + " → ".join(MODELOS_NAOKO_GROQ),
+            "Estado": "Listo" if str(st.secrets.get("GEMINI_API_KEY", "")).strip() else "Sin GEMINI_API_KEY (usa Groq)",
+        },
+    ]
+    st.dataframe(tabla_ias, use_container_width=True, hide_index=True)
 
     st.divider()
     st.subheader("Exportación y mantenimiento")
@@ -759,6 +881,7 @@ def mostrar_panel_admin(usuarios_validos, admins):
     c1, c2 = st.columns([4, 1])
     if c2.button("Actualizar", use_container_width=True, type="primary"):
         st.session_state.pop("admin_cache", None)
+        st.session_state.pop("uso_gh_cache", None)
         st.rerun()
     if "admin_cache" not in st.session_state:
         with st.spinner("Cargando métricas..."):
@@ -908,7 +1031,7 @@ with st.sidebar:
         for k in (
             "usuario_actual", "es_admin", "vista_actual", "chats", "chat_actual",
             "reintentar_texto", "metricas_nodos", "metricas_reset_ts", "casper_offset",
-            "casper_or_cooldown_hasta", "casper_or_modelos_cooldown", "admin_cache"
+            "casper_or_cooldown_hasta", "casper_or_modelos_cooldown", "admin_cache", "uso_gh_cache"
         ):
             st.session_state.pop(k, None)
         st.rerun()
@@ -1004,19 +1127,19 @@ def _puntuar_modelo_casper(mid):
     return 5
 
 def _cargar_modelos_balthasar(gk):
-    prioridad = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "openai/gpt-oss-20b"]
+    prioridad = ["qwen/qwen3.8-27b", "openai/gpt-oss-20b"]
     try:
         disp = [
             m.id for m in OpenAI(api_key=gk, base_url="https://api.groq.com/openai/v1", timeout=6.0, max_retries=0).models.list().data
-            if not any(x in m.id.lower() for x in ("whisper", "tts", "guard", "gpt-oss", "playai", "orpheus", "safeguard"))
+            if not any(x in m.id.lower() for x in ("whisper", "tts", "guard", "gpt-oss-120b", "playai", "orpheus", "safeguard"))
         ]
         elegidos = [p for p in prioridad if p in disp]
         for d in disp:
             if d not in elegidos:
                 elegidos.append(d)
-        return elegidos[:2] if elegidos else prioridad[:2]
+        return elegidos[:2] if elegidos else prioridad
     except Exception:
-        return prioridad[:2]
+        return prioridad
 
 def _cargar_modelos_casper(ork):
     try:
@@ -1116,7 +1239,7 @@ def consultar_balthasar(gk, ork, hist, q, mods, modo):
 def consultar_casper(gk, ork, hist, q, mods_or, fb_groq, modo, offset=0, or_cooldown_hasta=0.0, modelos_cooldown=None):
     t0, mt, det = time.time(), _max_tok(modo), []
     ahora = time.time()
-    cd_map = dict(modelos_cooldown or {})
+    cd_map = _limpiar_cooldowns_expirados(modelos_cooldown, ahora)
     or_en_cooldown = ahora < float(or_cooldown_hasta or 0.0)
 
     tries = []
@@ -1190,7 +1313,9 @@ def _armar_prompt_naoko(q, rm, rb, rc, modo, hist=None, datos_web=None):
     fuentes = (datos_web or {}).get("fuentes") or []
     ev = "\n\n".join(
         f"[F{i}] ({f.get('origen', 'Web')}) {f.get('titulo', 'Fuente')}\n"
-        f"URL: {f.get('url', '')}\n{f.get('snippet', '')}"
+        f"URL: {f.get('url', '')}\n"
+        + (f"Extracto: {f['extracto']}\n" if f.get("extracto") else "")
+        + f"{f.get('snippet', '')}"
         for i, f in enumerate(fuentes, 1)
     )
 
@@ -1347,7 +1472,9 @@ def mostrar_registro(turno):
                 etq = [x for x in (f.get("origen"), f.get("fecha")) if x]
                 suf = f" — *{', '.join(etq)}*" if etq else ""
                 st.markdown(f"- **`[F{i}]`** [{f['titulo']}]({f['url']}){suf}")
-                if f.get("snippet"):
+                if f.get("extracto"):
+                    st.caption(f"Extracto: {f['extracto']}")
+                elif f.get("snippet"):
                     st.caption(f["snippet"])
     elif turno.get("web_desactivada"):
         st.caption("ℹ️ Búsqueda web desactivada.")
@@ -1451,7 +1578,7 @@ if pregunta:
     fb_g = "openai/gpt-oss-20b" if "openai/gpt-oss-20b" in mb else (mb[1] if len(mb) > 1 and mb[1] != mb[0] else "openai/gpt-oss-20b")
     off = st.session_state.casper_offset
     cd_or_hasta = float(st.session_state.casper_or_cooldown_hasta or 0.0)
-    cd_modelos = dict(st.session_state.casper_or_modelos_cooldown or {})
+    cd_modelos = _limpiar_cooldowns_expirados(st.session_state.casper_or_modelos_cooldown, time.time())
     hist_c = list(chat_act["mensajes"])
 
     with st.chat_message("user", avatar="👤"):
@@ -1499,7 +1626,7 @@ if pregunta:
 
         rm, rb, rc = res_map["MELCHIOR"], res_map["BALTHASAR"], res_map["CASPER"]
         if "modelos_cooldown" in rc:
-            st.session_state.casper_or_modelos_cooldown = rc["modelos_cooldown"]
+            st.session_state.casper_or_modelos_cooldown = _limpiar_cooldowns_expirados(rc["modelos_cooldown"], time.time())
         if rc.get("or_fallo"):
             st.session_state.casper_or_cooldown_hasta = time.time() + COOLDOWN_OPENROUTER_CASPER_S
         if not rc["ok"] or "respaldo Groq" in rc.get("modelo", ""):
