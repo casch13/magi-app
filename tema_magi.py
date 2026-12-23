@@ -159,7 +159,6 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             border-color: {btn_border} !important;
         }}
 
-        /* Botones normales y de descarga (Exportar, Buscar, Limpiar, etc.) */
         .stButton > button,
         .stDownloadButton > button,
         [data-testid="stBaseButton-secondary"],
@@ -195,7 +194,7 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
 
         .magi-triada-strip svg {{
             width: 100% !important;
-            max-width: 620px !important;
+            max-width: 640px !important;
             height: auto !important;
         }}
 
@@ -401,10 +400,10 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
         "busy": ("#c96a00" if claro else "#ff9d00", "rgba(201,106,0,0.15)" if claro else "rgba(255,157,0,0.14)"),
     }
 
-    # Geometría equilátera exacta (radio orbital R = 104 desde el centro 240, 162)
+    # Hexágonos más grandes y distancia orbital reducida (equilátera desde 240, 162)
     cx, cy = 240.0, 162.0
-    radio_orbita = 104.0
-    radio_hex = 44.0 if modo_logo else 48.0
+    radio_orbita = 86.0
+    radio_hex = 52.0 if modo_logo else 58.0
     definiciones_nodos = [
         ("BALTHASAR", -90.0, est.get("BALTHASAR", "⏳")),
         ("MELCHIOR", 30.0, est.get("MELCHIOR", "⏳")),
@@ -430,8 +429,8 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
 
         dx, dy = x - cx, y - cy
         dist = math.hypot(dx, dy) or 1.0
-        x0, y0 = cx + (dx / dist) * 18.0, cy + (dy / dist) * 18.0
-        x1, y1 = x - (dx / dist) * (radio_hex + 4.0), y - (dy / dist) * (radio_hex + 4.0)
+        x0, y0 = cx + (dx / dist) * 15.0, cy + (dy / dist) * 15.0
+        x1, y1 = x - (dx / dist) * (radio_hex + 3.0), y - (dy / dist) * (radio_hex + 3.0)
         ruta = f"M {x0:.1f} {y0:.1f} L {x1:.1f} {y1:.1f}"
 
         dash = ' stroke-dasharray="6 7"' if es_busy else ""
@@ -456,12 +455,12 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
 
         partes_hex.append(
             f'<g>'
-            f'<polygon points="{_hex_points(x, y, radio_hex)}" fill="{fill}" stroke="{stroke}" stroke-width="2.4"/>'
-            f'<polygon points="{_hex_points(x, y, radio_hex - 6)}" fill="none" stroke="{stroke}" stroke-opacity="0.38" stroke-width="1"/>'
-            f'<text x="{x:.1f}" y="{y - 15:.1f}" text-anchor="middle" fill="{sub_nodo}" font-size="7.4" letter-spacing="1.3" font-family="monospace">MAGI // NODO</text>'
-            f'<text x="{x:.1f}" y="{y + 2:.1f}" text-anchor="middle" fill="{texto_nodo}" font-size="10.4" font-weight="800" letter-spacing="1.0" font-family="monospace">{nombre}</text>'
-            f'<line x1="{x - 23:.1f}" y1="{y + 10:.1f}" x2="{x + 23:.1f}" y2="{y + 10:.1f}" stroke="{stroke}" stroke-opacity="0.45" stroke-width="1"/>'
-            f'<text x="{x:.1f}" y="{y + 23:.1f}" text-anchor="middle" fill="{stroke}" font-size="8.8" font-weight="700" font-family="monospace">{val_limpio}</text>'
+            f'<polygon points="{_hex_points(x, y, radio_hex)}" fill="{fill}" stroke="{stroke}" stroke-width="2.5"/>'
+            f'<polygon points="{_hex_points(x, y, radio_hex - 6.5)}" fill="none" stroke="{stroke}" stroke-opacity="0.38" stroke-width="1"/>'
+            f'<text x="{x:.1f}" y="{y - 19:.1f}" text-anchor="middle" fill="{sub_nodo}" font-size="8.0" letter-spacing="1.3" font-family="monospace">MAGI // NODO</text>'
+            f'<text x="{x:.1f}" y="{y + 2:.1f}" text-anchor="middle" fill="{texto_nodo}" font-size="11.6" font-weight="800" letter-spacing="1.0" font-family="monospace">{nombre}</text>'
+            f'<line x1="{x - 28:.1f}" y1="{y + 12:.1f}" x2="{x + 28:.1f}" y2="{y + 12:.1f}" stroke="{stroke}" stroke-opacity="0.45" stroke-width="1"/>'
+            f'<text x="{x:.1f}" y="{y + 27:.1f}" text-anchor="middle" fill="{stroke}" font-size="9.6" font-weight="700" font-family="monospace">{val_limpio}</text>'
             f'</g>'
         )
 
@@ -477,22 +476,22 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
         pie_txt = "AUDITORÍA CENTRAL → NAOKO"
 
     core_color = "#ff6a00" if activos > 0 else ("#0f766e" if claro else "#00f0d8")
-    alto = 278 if (compacta or modo_logo) else 318
+    alto = 286 if (compacta or modo_logo) else 326
     core_anim = '<animate attributeName="r" values="11;19;11" dur="1.4s" repeatCount="indefinite"/>' if (activos > 0 or auditando) else ""
 
     return (
         '<div style="display:flex;justify-content:center;width:100%;margin:2px 0 4px;">'
-        f'<svg viewBox="0 0 480 318" width="560" height="{alto}" style="width:100%;max-width:560px;height:auto;overflow:visible;">'
+        f'<svg viewBox="0 0 480 326" width="580" height="{alto}" style="width:100%;max-width:580px;height:auto;overflow:visible;">'
         '<defs><filter id="evaGlow" x="-80%" y="-80%" width="260%" height="260%">'
         '<feGaussianBlur stdDeviation="3.4" result="blur"/><feMerge>'
         '<feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>'
-        '<path d="M 52 178 L 38 178 L 38 266 L 52 266" fill="none" stroke="#c96a00" stroke-opacity="0.5" stroke-width="1.3"/>'
-        '<path d="M 428 178 L 442 178 L 442 266 L 428 266" fill="none" stroke="#c96a00" stroke-opacity="0.5" stroke-width="1.3"/>'
+        '<path d="M 38 176 L 24 176 L 24 274 L 38 274" fill="none" stroke="#c96a00" stroke-opacity="0.5" stroke-width="1.3"/>'
+        '<path d="M 442 176 L 456 176 L 456 274 L 442 274" fill="none" stroke="#c96a00" stroke-opacity="0.5" stroke-width="1.3"/>'
         f'{"".join(partes_lineas)}'
-        f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="14" fill="none" stroke="{core_color}" stroke-opacity="0.38" stroke-width="1.2">{core_anim}</circle>'
-        f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="6" fill="{core_color}"/>'
+        f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="13" fill="none" stroke="{core_color}" stroke-opacity="0.38" stroke-width="1.2">{core_anim}</circle>'
+        f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="5.5" fill="{core_color}"/>'
         f'{"".join(partes_pulsos)}{"".join(partes_hex)}'
-        f'<text x="240" y="306" text-anchor="middle" fill="{label_pie}" font-size="9.5" letter-spacing="2.4" font-family="monospace">{html.escape(pie_txt)}</text>'
+        f'<text x="240" y="314" text-anchor="middle" fill="{label_pie}" font-size="9.5" letter-spacing="2.4" font-family="monospace">{html.escape(pie_txt)}</text>'
         '</svg></div>'
     )
 
