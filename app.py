@@ -37,6 +37,7 @@ st.set_page_config(page_title="MAGI", page_icon="⚖️", layout="wide")
 REPO_HISTORIAL = "casch13/magi-historial"
 ARCHIVO_USO = "uso_sistema.json"
 DIAS_SESION_DEFAULT = 7
+MAX_ULTIMOS_ERRORES = 25
 
 # Tiempos, temperatura y límites optimizados
 TEMPERATURA_NODOS = 0.2
@@ -97,6 +98,22 @@ def _borrar_param(clave):
             del st.query_params[clave]
     except Exception:
         pass
+
+def _categorizar_error(msg):
+    low = str(msg or "").lower()
+    if "timeout" in low or "tiempo" in low or "presupuesto" in low:
+        return "timeout"
+    if "429" in low or "rate" in low or "quota" in low:
+        return "429"
+    if "503" in low or "unavailable" in low or "overloaded" in low:
+        return "503"
+    if "vacía" in low or "vacia" in low or "empty" in low:
+        return "vacio"
+    if "401" in low or "403" in low or "auth" in low or "api_key" in low:
+        return "auth"
+    if "connection" in low or "ssl" in low or "dns" in low or "socket" in low:
+        return "red"
+    return "otro"
 
 
 if "tema" not in st.session_state:
@@ -645,7 +662,10 @@ def registrar_evento_uso(usuario, ev):
             rec = cur.setdefault("usuarios", {}).setdefault(usuario, {
                 "total_logins": 0, "ultimo_login": "", "ultima_actividad": "", "ultima_actividad_ts": 0,
                 "consultas": 0, "consenso_3_3": 0, "consenso_4_4": 0, "consultas_web": 0, "fuentes_web_total": 0,
-                "reauditorias": 0, "reintentos": 0, "chats_eliminados": 0, "nodos": {}, "modelos": {}, "por_dia": {}
+                "extractos_web_total": 0, "reauditorias": 0, "reintentos": 0, "chats_eliminados": 0,
+                "votos_utiles": 0, "votos_imprecisos": 0, "tiempos_etapa1_suma": 0.0, "tiempos_web_suma": 0.0,
+                "tiempos_naoko_suma": 0.0, "fallbacks": {"casper_groq": 0, "naoko_groq": 0},
+                "nodos": {}, "modelos": {}, "por_dia": {}
             })
             ts, now, t = time.time(), hora_actual(), ev.get("tipo")
             if t == "login":
@@ -658,14 +678,40 @@ def registrar_evento_uso(usuario, ev):
                 if ev.get("web_activa"):
                     rec["consultas_web"] += 1
                     rec["fuentes_web_total"] += int(ev.get("fuentes_web", 0))
+                    rec["extractos_web_total"] = int(rec.get("extractos_web_total") or 0) + int(ev.get("extractos_web", 0))
+                rec["tiempos_etapa1_suma"] = round(float(rec.get("tiempos_etapa1_suma") or 0.0) + float(ev.get("t_etapa1") or 0.0), 2)
+                rec["tiempos_web_suma"] = round(float(rec.get("tiempos_web_suma") or 0.0) + float(ev.get("t_web") or 0.0), 2)
+                rec["tiempos_naoko_suma"] = round(float(rec.get("tiempos_naoko_suma") or 0.0) + float(ev.get("t_naoko") or 0.0), 2)
+                fb = rec.setdefault("fallbacks", {"casper_groq": 0, "naoko_groq": 0})
+                if ev.get("casper_fallback_groq"):
+                    fb["casper_groq"] = int(fb.get("casper_groq") or 0) + 1
+                if ev.get("naoko_fallback_groq"):
+                    fb["naoko_groq"] = int(fb.get("naoko_groq") or 0) + 1
                 rec["por_dia"][fecha_iso_actual()] = rec["por_dia"].get(fecha_iso_actual(), 0) + 1
+                errs_glob = cur.setdefault("ultimos_errores", [])
                 for nom, info in (ev.get("nodos") or {}).items():
                     nd = rec["nodos"].setdefault(nom, {"ok": 0, "total": 0, "suma_tiempo": 0.0})
                     nd["total"] += 1
                     nd["ok"] += int(bool(info.get("ok")))
                     nd["suma_tiempo"] = round(nd["suma_tiempo"] + float(info.get("tiempo", 0)), 2)
-                    md = rec["modelos"].setdefault(str(info.get("modelo") or "desconocido"), {"ok": 0, "error": 0})
+                    mod_s = str(info.get("modelo") or "desconocido")
+                    md = rec["modelos"].setdefault(mod_s, {"ok": 0, "error": 0})
                     md["ok" if info.get("ok") else "error"] += 1
+                    if not info.get("ok"):
+                        errs_glob.append({
+                            "fecha": now,
+                            "usuario": usuario,
+                            "nodo": nom,
+                            "modelo": mod_s,
+                            "categoria": _categorizar_error(info.get("error_resumen", "")),
+                        })
+                if len(errs_glob) > MAX_ULTIMOS_ERRORES:
+                    cur["ultimos_errores"] = errs_glob[-MAX_ULTIMOS_ERRORES:]
+            elif t == "feedback":
+                if ev.get("valor") == "util":
+                    rec["votos_utiles"] = int(rec.get("votos_utiles") or 0) + 1
+                elif ev.get("valor") == "impreciso":
+                    rec["votos_imprecisos"] = int(rec.get("votos_imprecisos") or 0) + 1
             elif t == "reauditoria":
                 rec["reauditorias"] += 1
                 rec["fuentes_web_total"] += int(ev.get("fuentes_web", 0))
@@ -928,6 +974,7 @@ def mostrar_panel_admin(usuarios_validos, admins):
             hists = {u: cargar_historial_github(u)[0] for u in repo_u}
             st.session_state.admin_cache = {
                 "users": sorted(set(usuarios_validos) | set(repo_u) | set((uso.get("usuarios") or {}))),
+                "uso_raw": uso or {},
                 "uso": uso.get("usuarios") or {},
                 "hists": hists,
                 "at": hora_actual()
@@ -935,11 +982,34 @@ def mostrar_panel_admin(usuarios_validos, admins):
     cache = st.session_state.admin_cache
     c1.caption(f"Actualizado: **{cache['at']}**")
     filas, por_dia, modelos = [], {}, {}
+    nodos_glob = {n: {"ok": 0, "total": 0, "suma_tiempo": 0.0} for n in ("MELCHIOR", "BALTHASAR", "CASPER", "NAOKO")}
+    total_c3, total_c4, total_cons = 0, 0, 0
+    total_fb_casper, total_fb_naoko = 0, 0
+    total_votos_ok, total_votos_imp = 0, 0
+    t_e1_s, t_w_s, t_n_s = 0.0, 0.0, 0.0
+
     for u in cache["users"]:
         tel = cache["uso"].get(u) or {}
         hs = cache["hists"].get(u) or {}
         hc = sum(len(d.get("mensajes") or []) for d in hs.values() if isinstance(d, dict))
         cons = max(int(tel.get("consultas") or 0), hc)
+        total_cons += int(tel.get("consultas") or 0)
+        total_c3 += int(tel.get("consenso_3_3") or 0)
+        total_c4 += int(tel.get("consenso_4_4") or 0)
+        fb = tel.get("fallbacks") or {}
+        total_fb_casper += int(fb.get("casper_groq") or 0)
+        total_fb_naoko += int(fb.get("naoko_groq") or 0)
+        total_votos_ok += int(tel.get("votos_utiles") or 0)
+        total_votos_imp += int(tel.get("votos_imprecisos") or 0)
+        t_e1_s += float(tel.get("tiempos_etapa1_suma") or 0.0)
+        t_w_s += float(tel.get("tiempos_web_suma") or 0.0)
+        t_n_s += float(tel.get("tiempos_naoko_suma") or 0.0)
+
+        for nom, nd in (tel.get("nodos") or {}).items():
+            if nom in nodos_glob:
+                nodos_glob[nom]["ok"] += int(nd.get("ok") or 0)
+                nodos_glob[nom]["total"] += int(nd.get("total") or 0)
+                nodos_glob[nom]["suma_tiempo"] += float(nd.get("suma_tiempo") or 0.0)
         for dk, dv in (tel.get("por_dia") or {}).items():
             por_dia[dk] = por_dia.get(dk, 0) + int(dv)
         for mk, mv in (tel.get("modelos") or {}).items():
@@ -954,19 +1024,70 @@ def mostrar_panel_admin(usuarios_validos, admins):
             "Logins": int(tel.get("total_logins") or 0),
             "Web": int(tel.get("consultas_web") or 0),
             "Fuentes": int(tel.get("fuentes_web_total") or 0),
+            "Extractos": int(tel.get("extractos_web_total") or 0),
             "Última": tel.get("ultima_actividad") or "—"
         })
-    k1, k2, k3 = st.columns(3)
+
+    k1, k2, k3, k4 = st.columns(4)
     k1.metric("Usuarios", len(filas))
-    k2.metric("Chats", sum(f["Chats"] for f in filas))
-    k3.metric("Consultas", sum(f["Consultas"] for f in filas))
+    k2.metric("Consultas", sum(f["Consultas"] for f in filas))
+    k3.metric("Flujo 3/3 → 4/4", f"{round(total_c3 / total_cons * 100)}% → {round(total_c4 / total_cons * 100)}%" if total_cons else "—")
+    k4.metric("Feedback (👍 / 👎)", f"{total_votos_ok} / {total_votos_imp}")
+
+    st.subheader("Salud global de los 4 nodos")
+    tabla_nodos = []
+    for nom, nd in nodos_glob.items():
+        if nd["total"] > 0:
+            tabla_nodos.append({
+                "Nodo": nom,
+                "Disponibilidad": f"{round(nd['ok'] / nd['total'] * 100)}%",
+                "Latencia media": f"~{round(nd['suma_tiempo'] / nd['total'], 1)}s",
+                "OK / Total": f"{nd['ok']} / {nd['total']}",
+            })
+        else:
+            tabla_nodos.append({"Nodo": nom, "Disponibilidad": "—", "Latencia media": "—", "OK / Total": "0 / 0"})
+    st.dataframe(tabla_nodos, use_container_width=True, hide_index=True)
+
+    c_fb, c_lat = st.columns(2)
+    with c_fb:
+        st.caption("**Uso de respaldos (fallback Groq)**")
+        st.caption(f"CASPER → Groq: **{total_fb_casper}** | NAOKO → Groq: **{total_fb_naoko}**")
+        cd_rest = max(0, int(float(st.session_state.get("casper_or_cooldown_hasta") or 0.0) - time.time()))
+        st.caption(f"Cooldown OpenRouter (sesión): **{cd_rest}s**" if cd_rest > 0 else "Cooldown OpenRouter (sesión): **inactivo**")
+        if st.button("Limpiar cooldowns de CASPER", use_container_width=True):
+            st.session_state.casper_or_cooldown_hasta = 0.0
+            st.session_state.casper_or_modelos_cooldown = {}
+            st.session_state.casper_offset = 0
+            st.toast("Cooldowns de CASPER limpiados", icon="✅")
+            st.rerun()
+    with c_lat:
+        st.caption("**Latencia media por etapa (acumulada)**")
+        if total_cons > 0 and (t_e1_s > 0 or t_n_s > 0):
+            st.caption(f"Etapa 1 (triada): **~{round(t_e1_s / total_cons, 1)}s** | Web: **~{round(t_w_s / total_cons, 1)}s** | NAOKO: **~{round(t_n_s / total_cons, 1)}s**")
+        else:
+            st.caption("Sin datos de etapas aún (se registran en las próximas consultas).")
+
+    st.subheader("Usuarios")
     st.dataframe(filas, use_container_width=True, hide_index=True)
+    d1, d2 = st.columns(2)
     if filas:
         buf = io.StringIO()
         w = csv.DictWriter(buf, fieldnames=list(filas[0].keys()))
         w.writeheader()
         w.writerows(filas)
-        st.download_button("Descargar CSV", buf.getvalue(), f"MAGI_uso_{fecha_iso_actual()}.csv", "text/csv", use_container_width=True)
+        d1.download_button("Descargar CSV usuarios", buf.getvalue(), f"MAGI_uso_{fecha_iso_actual()}.csv", "text/csv", use_container_width=True)
+    d2.download_button(
+        "Descargar uso_sistema.json",
+        json.dumps(cache["uso_raw"], ensure_ascii=False, indent=2),
+        f"MAGI_uso_sistema_{fecha_iso_actual()}.json",
+        "application/json",
+        use_container_width=True,
+    )
+
+    errs = list(reversed((cache["uso_raw"].get("ultimos_errores") or [])))
+    if errs:
+        st.subheader("Últimos errores registrados")
+        st.dataframe(errs, use_container_width=True, hide_index=True)
     if por_dia:
         st.subheader("Consultas por día")
         st.bar_chart(dict(sorted(por_dia.items())))
@@ -1575,14 +1696,27 @@ for idx, turno in enumerate(chat_act["mensajes"]):
         mostrar_registro(turno)
         if idx == len(chat_act["mensajes"]) - 1:
             m_t, b_t, c_t = turno.get("melchior") or {}, turno.get("balthasar") or {}, turno.get("casper") or {}
-            cols = st.columns(2 if not (m_t.get("ok") and b_t.get("ok") and c_t.get("ok")) else 1)
-            if len(cols) == 2 and cols[0].button("Reintentar 3/3", key=f"r_{idx}", use_container_width=True):
-                st.session_state.reintentar_texto = turno["pregunta"]
-                chat_act["mensajes"].pop()
+            fb_ok, fb_bad, col_r, col_w = st.columns([1, 1, 3, 3])
+            if fb_ok.button("👍", key=f"fb_ok_{idx}", help="Marcar respuesta como útil", use_container_width=True, disabled=bool(turno.get("feedback"))):
+                turno["feedback"] = "util"
                 st.session_state.chats, _ = guardar_historial_github(usuario, st.session_state.chats, id_editado=st.session_state.chat_actual)
-                registrar_evento_uso(usuario, {"tipo": "reintento"})
+                registrar_evento_uso(usuario, {"tipo": "feedback", "valor": "util"})
+                st.toast("¡Gracias por tu feedback!", icon="👍")
                 st.rerun()
-            if cols[-1].button("Re-auditar con web forzada", key=f"w_{idx}", use_container_width=True):
+            if fb_bad.button("👎", key=f"fb_bad_{idx}", help="Marcar respuesta como imprecisa o incompleta", use_container_width=True, disabled=bool(turno.get("feedback"))):
+                turno["feedback"] = "impreciso"
+                st.session_state.chats, _ = guardar_historial_github(usuario, st.session_state.chats, id_editado=st.session_state.chat_actual)
+                registrar_evento_uso(usuario, {"tipo": "feedback", "valor": "impreciso"})
+                st.toast("Feedback registrado para mejorar MAGI", icon="📝")
+                st.rerun()
+            if not (m_t.get("ok") and b_t.get("ok") and c_t.get("ok")):
+                if col_r.button("Reintentar 3/3", key=f"r_{idx}", use_container_width=True):
+                    st.session_state.reintentar_texto = turno["pregunta"]
+                    chat_act["mensajes"].pop()
+                    st.session_state.chats, _ = guardar_historial_github(usuario, st.session_state.chats, id_editado=st.session_state.chat_actual)
+                    registrar_evento_uso(usuario, {"tipo": "reintento"})
+                    st.rerun()
+            if col_w.button("Re-auditar con web forzada", key=f"w_{idx}", use_container_width=True):
                 with st.spinner("Etapa 2/2 — NAOKO re-auditando con web forzada..."):
                     dw = buscar_web_independiente(turno["pregunta"], chat_act["mensajes"][:idx], True)
                     t0_n = time.time()
@@ -1639,7 +1773,8 @@ if pregunta:
         box.markdown(tema_magi.render_panel_nodos(est), unsafe_allow_html=True)
 
         # --- Etapa 1: Deliberación de la triada (y web) ---
-        res_map, dw, lim = {}, None, time.time() + LIMITE_GLOBAL_NODOS
+        t0_e1 = time.time()
+        res_map, dw, lim = {}, None, t0_e1 + LIMITE_GLOBAL_NODOS
         ex = ThreadPoolExecutor(max_workers=4 if usar_web else 3)
         try:
             futs = {
@@ -1692,6 +1827,8 @@ if pregunta:
         finally:
             ex.shutdown(wait=False, cancel_futures=True)
 
+        t_etapa1 = round(time.time() - t0_e1, 1)
+        t_web = round(float((dw or {}).get("tiempo") or 0.0), 1)
         rm, rb, rc = res_map["MELCHIOR"], res_map["BALTHASAR"], res_map["CASPER"]
         if "modelos_cooldown" in rc:
             st.session_state.casper_or_modelos_cooldown = _limpiar_cooldowns_expirados(rc["modelos_cooldown"], time.time())
@@ -1753,6 +1890,7 @@ if pregunta:
         chat_act["mensajes"].append(turno)
         chat_act["actualizado_ts"] = time.time()
         st.session_state.chats, _ = guardar_historial_github(usuario, st.session_state.chats, id_editado=st.session_state.chat_actual)
+        extractos_ok = sum(1 for f in (rn.get("fuentes") or []) if f.get("extracto"))
         registrar_evento_uso(usuario, {
             "tipo": "consulta",
             "modo": modo_profundidad,
@@ -1760,11 +1898,17 @@ if pregunta:
             "consenso_4_4": bool(rm["ok"] and rb["ok"] and rc["ok"] and ok_n),
             "web_activa": bool(rn["web_activa"]),
             "fuentes_web": len(rn["fuentes"]),
+            "extractos_web": extractos_ok,
+            "t_etapa1": t_etapa1,
+            "t_web": t_web,
+            "t_naoko": t_naoko,
+            "casper_fallback_groq": "respaldo Groq" in str(rc.get("modelo") or ""),
+            "naoko_fallback_groq": "respaldo Groq" in str(rn.get("modelo_naoko") or ""),
             "nodos": {
-                "MELCHIOR": {"ok": rm["ok"], "tiempo": rm["tiempo"], "modelo": rm["modelo"]},
-                "BALTHASAR": {"ok": rb["ok"], "tiempo": rb["tiempo"], "modelo": rb["modelo"]},
-                "CASPER": {"ok": rc["ok"], "tiempo": rc["tiempo"], "modelo": rc["modelo"]},
-                "NAOKO": {"ok": ok_n, "tiempo": t_naoko, "modelo": rn.get("modelo_naoko", "")},
+                "MELCHIOR": {"ok": rm["ok"], "tiempo": rm["tiempo"], "modelo": rm["modelo"], "error_resumen": rm.get("error_resumen", "")},
+                "BALTHASAR": {"ok": rb["ok"], "tiempo": rb["tiempo"], "modelo": rb["modelo"], "error_resumen": rb.get("error_resumen", "")},
+                "CASPER": {"ok": rc["ok"], "tiempo": rc["tiempo"], "modelo": rc["modelo"], "error_resumen": rc.get("error_resumen", "")},
+                "NAOKO": {"ok": ok_n, "tiempo": t_naoko, "modelo": rn.get("modelo_naoko", ""), "error_resumen": rn.get("error_web", "") if not ok_n else ""},
             }
         })
         st.session_state.pop("admin_cache", None)
