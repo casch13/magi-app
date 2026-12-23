@@ -22,18 +22,20 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
 
     bg_base = "#f4f6f9" if claro else "#07090d"
     bg_grid = "rgba(15, 23, 42, 0.06)" if claro else "rgba(255, 157, 0, 0.055)"
+    sidebar_bg = "#e9eef5" if claro else "#0a0e15"
     panel_bg = "#ffffff" if claro else "#0c1018"
-    panel_alt = "#eef2f6" if claro else "#111722"
-    panel_border = "rgba(15, 23, 42, 0.16)" if claro else "rgba(255, 157, 0, 0.28)"
+    panel_alt = "#f1f5f9" if claro else "#111722"
+    panel_border = "rgba(15, 23, 42, 0.18)" if claro else "rgba(255, 157, 0, 0.28)"
     text_main = "#0f172a" if claro else "#e6edf7"
-    text_muted = "#475569" if claro else "#93a4bc"
+    text_muted = "#334155" if claro else "#93a4bc"
     accent_amber = "#c96a00" if claro else "#ff9d00"
     accent_cyan = "#0f766e" if claro else "#00f0d8"
     accent_crimson = "#dc2626" if claro else "#ff3b5c"
-    btn_bg = "#e2e8f0" if claro else "#141b26"
+    btn_bg = "#dbe3ec" if claro else "#141b26"
     btn_fg = "#0f172a" if claro else "#e6edf7"
+    input_bg = "#ffffff" if claro else "#0e131d"
     topbar_grad = (
-        "linear-gradient(90deg, rgba(201,106,0,0.12), rgba(15,118,110,0.06))"
+        "linear-gradient(90deg, rgba(201,106,0,0.14), rgba(15,118,110,0.08))"
         if claro
         else "linear-gradient(90deg, rgba(255,157,0,0.16), rgba(255,60,0,0.07) 55%, rgba(0,240,216,0.06))"
     )
@@ -43,6 +45,7 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
         <style>
         :root {{
             --magi-bg: {bg_base};
+            --magi-sidebar: {sidebar_bg};
             --magi-panel: {panel_bg};
             --magi-panel-alt: {panel_alt};
             --magi-border: {panel_border};
@@ -53,7 +56,6 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             --magi-red: {accent_crimson};
         }}
 
-        /* Ocultar barra/iconos nativos de Streamlit Cloud en esquina superior derecha */
         [data-testid="stToolbar"],
         [data-testid="stDecoration"],
         [data-testid="stStatusWidget"],
@@ -79,8 +81,27 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             background: transparent !important;
         }}
 
-        [data-testid="stSidebar"] {{
+        [data-testid="stSidebar"],
+        [data-testid="stSidebar"] > div {{
+            background-color: var(--magi-sidebar) !important;
+            color: var(--magi-text) !important;
             border-right: 1px solid var(--magi-border) !important;
+        }}
+
+        [data-testid="stSidebar"] label,
+        [data-testid="stSidebar"] .stMarkdown,
+        [data-testid="stSidebar"] .stCaption {{
+            color: var(--magi-text) !important;
+        }}
+
+        [data-testid="stBottom"],
+        [data-testid="stBottom"] > div,
+        [data-testid="stChatInput"],
+        [data-testid="stChatInput"] > div,
+        [data-testid="stChatInput"] textarea {{
+            background-color: {input_bg} !important;
+            color: var(--magi-text) !important;
+            border-color: var(--magi-border) !important;
         }}
 
         [data-testid="stChatMessage"] {{
@@ -89,20 +110,34 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             color: var(--magi-text) !important;
         }}
 
-        [data-testid="stChatInput"],
-        [data-testid="stChatInput"] > div,
-        [data-testid="stChatInput"] textarea {{
+        [data-testid="stChatMessage"] [data-testid="stMarkdownContainer"],
+        [data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] p,
+        [data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] li,
+        [data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] h1,
+        [data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] h2,
+        [data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] h3,
+        [data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] strong {{
+            color: var(--magi-text) !important;
+        }}
+
+        [data-testid="stChatMessage"] [data-testid="stCaptionContainer"],
+        [data-testid="stChatMessage"] .stCaption {{
+            color: var(--magi-muted) !important;
+        }}
+
+        [data-testid="stExpander"],
+        [data-testid="stExpander"] details,
+        [data-testid="stExpander"] summary,
+        [data-testid="stExpander"] summary span,
+        [data-testid="stExpander"] summary p {{
             background-color: var(--magi-panel) !important;
             color: var(--magi-text) !important;
             border-color: var(--magi-border) !important;
         }}
 
-        [data-testid="stExpander"],
-        [data-testid="stExpander"] details,
-        [data-testid="stExpander"] summary {{
-            background-color: var(--magi-panel) !important;
+        .stTextInput input,
+        .stTextInput input::placeholder {{
             color: var(--magi-text) !important;
-            border-color: var(--magi-border) !important;
         }}
 
         .stButton > button {{
@@ -116,6 +151,14 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             color: #0b0f17 !important;
             border-color: var(--magi-amber) !important;
             font-weight: 700 !important;
+        }}
+
+        .magi-triada-strip {{
+            background: var(--magi-panel-alt);
+            border: 1px solid var(--magi-border);
+            border-left: 3px solid var(--magi-amber);
+            padding: 8px 12px;
+            margin: 4px 0 10px;
         }}
 
         .magi-topbar {{
@@ -160,12 +203,12 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
 
         .magi-pill-ok {{
             color: var(--magi-cyan);
-            background: rgba(15, 118, 110, 0.10);
+            background: rgba(15, 118, 110, 0.12);
         }}
 
         .magi-pill-amber {{
             color: var(--magi-amber);
-            background: rgba(201, 106, 0, 0.12);
+            background: rgba(201, 106, 0, 0.14);
         }}
 
         .magi-login-banner, .magi-empty-box {{
@@ -229,9 +272,9 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
         }}
 
-        .magi-nodo-card.is-ok {{ border-color: rgba(15, 118, 110, 0.6); }}
-        .magi-nodo-card.is-err {{ border-color: rgba(220, 38, 38, 0.65); }}
-        .magi-nodo-card.is-busy {{ border-color: rgba(201, 106, 0, 0.65); }}
+        .magi-nodo-card.is-ok {{ border-color: rgba(15, 118, 110, 0.65); }}
+        .magi-nodo-card.is-err {{ border-color: rgba(220, 38, 38, 0.7); }}
+        .magi-nodo-card.is-busy {{ border-color: rgba(201, 106, 0, 0.7); }}
 
         .magi-nodo-name {{
             font-size: 0.72rem;
@@ -303,13 +346,13 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
     claro = _es_claro(st.session_state.get("tema", "oscuro"))
 
     texto_nodo = "#0f172a" if claro else "#e6edf7"
-    sub_nodo = "#475569" if claro else "#93a4bc"
-    label_pie = "#475569" if claro else "#9fb0c7"
+    sub_nodo = "#334155" if claro else "#93a4bc"
+    label_pie = "#334155" if claro else "#9fb0c7"
 
     paleta = {
-        "ok": ("#0f766e" if claro else "#00f0d8", "rgba(15,118,110,0.12)" if claro else "rgba(0,240,216,0.13)"),
-        "err": ("#dc2626" if claro else "#ff3b5c", "rgba(220,38,38,0.12)" if claro else "rgba(255,59,92,0.16)"),
-        "busy": ("#d96b00" if claro else "#ff9d00", "rgba(217,107,0,0.13)" if claro else "rgba(255,157,0,0.14)"),
+        "ok": ("#0f766e" if claro else "#00f0d8", "rgba(15,118,110,0.14)" if claro else "rgba(0,240,216,0.13)"),
+        "err": ("#dc2626" if claro else "#ff3b5c", "rgba(220,38,38,0.14)" if claro else "rgba(255,59,92,0.16)"),
+        "busy": ("#c96a00" if claro else "#ff9d00", "rgba(201,106,0,0.15)" if claro else "rgba(255,157,0,0.14)"),
     }
 
     cx, cy = 240.0, 146.0
@@ -341,8 +384,8 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
         dash = ' stroke-dasharray="6 7"' if es_busy else ""
         anim_dash = '<animate attributeName="stroke-dashoffset" from="0" to="-26" dur="0.75s" repeatCount="indefinite"/>' if es_busy else ""
         partes_lineas.append(
-            f'<path d="{ruta}" stroke="{stroke}" stroke-opacity="{"0.65" if es_busy else "0.35"}" '
-            f'stroke-width="{"2.2" if es_busy else "1.4"}"{dash} fill="none">{anim_dash}</path>'
+            f'<path d="{ruta}" stroke="{stroke}" stroke-opacity="{"0.72" if es_busy else "0.42"}" '
+            f'stroke-width="{"2.2" if es_busy else "1.5"}"{dash} fill="none">{anim_dash}</path>'
         )
 
         if es_busy:
@@ -351,7 +394,7 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
                 begin = -(dur * 0.5 * offset_i) + idx * 0.18
                 partes_pulsos.append(
                     f'<g filter="url(#evaGlow)">'
-                    f'<circle r="6.2" fill="#ff9d00" fill-opacity="0.32">'
+                    f'<circle r="6.2" fill="#ff9d00" fill-opacity="0.34">'
                     f'<animateMotion path="{ruta}" dur="{dur:.2f}s" begin="{begin:.2f}s" repeatCount="indefinite"/></circle>'
                     f'<circle r="3.6" fill="#ff6a00">'
                     f'<animateMotion path="{ruta}" dur="{dur:.2f}s" begin="{begin:.2f}s" repeatCount="indefinite"/></circle>'
@@ -361,7 +404,7 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
         partes_hex.append(
             f'<g>'
             f'<polygon points="{_hex_points(x, y, 50)}" fill="{fill}" stroke="{stroke}" stroke-width="2.4"/>'
-            f'<polygon points="{_hex_points(x, y, 44)}" fill="none" stroke="{stroke}" stroke-opacity="0.35" stroke-width="1"/>'
+            f'<polygon points="{_hex_points(x, y, 44)}" fill="none" stroke="{stroke}" stroke-opacity="0.38" stroke-width="1"/>'
             f'<text x="{x}" y="{y - 16}" text-anchor="middle" fill="{sub_nodo}" font-size="7.6" letter-spacing="1.4" font-family="monospace">MAGI // NODO</text>'
             f'<text x="{x}" y="{y + 2}" text-anchor="middle" fill="{texto_nodo}" font-size="11" font-weight="800" letter-spacing="1.1" font-family="monospace">{nombre}</text>'
             f'<line x1="{x - 24}" y1="{y + 10}" x2="{x + 24}" y2="{y + 10}" stroke="{stroke}" stroke-opacity="0.45" stroke-width="1"/>'
@@ -376,23 +419,22 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
         if auditando
         else (f"BUS ACTIVO → {activos} NODO(S) DELIBERANDO" if activos > 0 else "AUDITORÍA CENTRAL → NAOKO")
     )
-    core_color = "#ff6a00" if activos > 0 else ("#00f0d8" if auditando else "#0f766e")
-    alto = 248 if compacta else 274
+    core_color = "#ff6a00" if activos > 0 else ("#0f766e" if claro else "#00f0d8")
+    alto = 228 if compacta else 274
     core_anim = '<animate attributeName="r" values="11;19;11" dur="1.4s" repeatCount="indefinite"/>' if (activos > 0 or auditando) else ""
 
-    # Sin saltos de línea ni indentación para evitar que Markdown lo trate como código.
     return (
-        '<div style="display:flex;justify-content:center;margin:4px 0 8px;">'
+        '<div style="display:flex;justify-content:center;margin:2px 0 4px;">'
         f'<svg viewBox="0 0 480 282" width="480" height="{alto}" style="max-width:100%;height:auto;overflow:visible;">'
         '<defs><filter id="evaGlow" x="-80%" y="-80%" width="260%" height="260%">'
         '<feGaussianBlur stdDeviation="3.4" result="blur"/><feMerge>'
         '<feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>'
-        '<path d="M 46 154 L 34 154 L 34 238 L 46 238" fill="none" stroke="#d96b00" stroke-opacity="0.45" stroke-width="1.3"/>'
-        '<path d="M 434 154 L 446 154 L 446 238 L 434 238" fill="none" stroke="#d96b00" stroke-opacity="0.45" stroke-width="1.3"/>'
-        '<line x1="166" y1="116" x2="184" y2="116" stroke="#d96b00" stroke-opacity="0.45" stroke-width="1.2"/>'
-        '<line x1="296" y1="116" x2="314" y2="116" stroke="#d96b00" stroke-opacity="0.45" stroke-width="1.2"/>'
+        '<path d="M 46 154 L 34 154 L 34 238 L 46 238" fill="none" stroke="#c96a00" stroke-opacity="0.5" stroke-width="1.3"/>'
+        '<path d="M 434 154 L 446 154 L 446 238 L 434 238" fill="none" stroke="#c96a00" stroke-opacity="0.5" stroke-width="1.3"/>'
+        '<line x1="166" y1="116" x2="184" y2="116" stroke="#c96a00" stroke-opacity="0.5" stroke-width="1.2"/>'
+        '<line x1="296" y1="116" x2="314" y2="116" stroke="#c96b00" stroke-opacity="0.5" stroke-width="1.2"/>'
         f'{"".join(partes_lineas)}'
-        f'<circle cx="{cx}" cy="{cy}" r="14" fill="none" stroke="{core_color}" stroke-opacity="0.35" stroke-width="1.2">{core_anim}</circle>'
+        f'<circle cx="{cx}" cy="{cy}" r="14" fill="none" stroke="{core_color}" stroke-opacity="0.38" stroke-width="1.2">{core_anim}</circle>'
         f'<circle cx="{cx}" cy="{cy}" r="6" fill="{core_color}"/>'
         f'{"".join(partes_pulsos)}{"".join(partes_hex)}'
         f'<text x="240" y="269" text-anchor="middle" fill="{label_pie}" font-size="9.5" letter-spacing="2.4" font-family="monospace">{html.escape(pie_txt)}</text>'
