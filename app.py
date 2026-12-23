@@ -771,11 +771,17 @@ def mostrar_panel_perfil(usuario, es_admin, chats):
             ]
             tasa_4_4 = f"{round((sum(ratios) / len(ratios)) * 100)}%" if ratios else "—"
 
-    k1, k2, k3, k4 = st.columns(4)
-    k1.metric("Chats guardados", len(chats_con_mensajes))
-    k2.metric("Consultas", consultas_perfil)
-    k3.metric("Flujo 4/4 operativo", tasa_4_4)
-    k4.metric("Fuentes web", fuentes_perfil)
+    if es_admin:
+        k1, k2, k3, k4 = st.columns(4)
+        k1.metric("Chats guardados", len(chats_con_mensajes))
+        k2.metric("Consultas", consultas_perfil)
+        k3.metric("Flujo 4/4 operativo", tasa_4_4)
+        k4.metric("Fuentes web", fuentes_perfil)
+    else:
+        k1, k2, k3 = st.columns(3)
+        k1.metric("Chats guardados", len(chats_con_mensajes))
+        k2.metric("Consultas", consultas_perfil)
+        k3.metric("Fuentes web", fuentes_perfil)
 
     st.subheader("Información de la cuenta")
     col_a, col_b = st.columns(2)
@@ -788,63 +794,64 @@ def mostrar_panel_perfil(usuario, es_admin, chats):
         st.caption(f"**Última actividad:** {tel.get('ultima_actividad') or '—'}")
         st.caption(f"**Duración de sesión:** {int(st.secrets.get('SESSION_DAYS', DIAS_SESION_DEFAULT))} días")
 
-    st.divider()
-    st.subheader("Motores de IA y respaldos")
-    st.caption(
-        "Cadena configurada por nodo en cada consulta. Los indicadores 3/3 y 4/4 reflejan "
-        "disponibilidad operativa de los motores, no consenso semántico entre sus conclusiones."
-    )
+    if es_admin:
+        st.divider()
+        st.subheader("Motores de IA y respaldos")
+        st.caption(
+            "Cadena configurada por nodo en cada consulta (visible solo para administradores). "
+            "Los indicadores 3/3 y 4/4 reflejan disponibilidad operativa de los motores, no consenso semántico."
+        )
 
-    ahora_p = time.time()
-    mb_act = st.session_state.get("modelos_balthasar") or ["qwen/qwen3.8-27b", "openai/gpt-oss-20b"]
-    mc_act = st.session_state.get("modelos_casper") or ["openrouter/free"]
-    fb_casper = (
-        "openai/gpt-oss-20b"
-        if "openai/gpt-oss-20b" in mb_act
-        else (mb_act[1] if len(mb_act) > 1 and mb_act[1] != mb_act[0] else "openai/gpt-oss-20b")
-    )
-    cd_rest = max(0, int(float(st.session_state.get("casper_or_cooldown_hasta") or 0.0) - ahora_p))
-    estado_casper = f"OR en cooldown ({cd_rest}s) → Groq directo" if cd_rest > 0 else "Rotación OR activa"
+        ahora_p = time.time()
+        mb_act = st.session_state.get("modelos_balthasar") or ["qwen/qwen3.8-27b", "openai/gpt-oss-20b"]
+        mc_act = st.session_state.get("modelos_casper") or ["openrouter/free"]
+        fb_casper = (
+            "openai/gpt-oss-20b"
+            if "openai/gpt-oss-20b" in mb_act
+            else (mb_act[1] if len(mb_act) > 1 and mb_act[1] != mb_act[0] else "openai/gpt-oss-20b")
+        )
+        cd_rest = max(0, int(float(st.session_state.get("casper_or_cooldown_hasta") or 0.0) - ahora_p))
+        estado_casper = f"OR en cooldown ({cd_rest}s) → Groq directo" if cd_rest > 0 else "Rotación OR activa"
 
-    tabla_ias = [
-        {
-            "Nodo": "MELCHIOR",
-            "Rol": "Analítico / Técnico",
-            "Motor principal": "Groq: openai/gpt-oss-120b",
-            "Respaldo(s)": "Groq: openai/gpt-oss-20b",
-            "Estado": "Listo",
-        },
-        {
-            "Nodo": "BALTHASAR",
-            "Rol": "Crítico / Adversarial",
-            "Motor principal": f"Groq: {mb_act[0]}",
-            "Respaldo(s)": (
-                f"Groq: {mb_act[1]} / OpenRouter: openrouter/free"
-                if len(mb_act) > 1
-                else "OpenRouter: openrouter/free"
-            ),
-            "Estado": "Cargado" if "modelos_balthasar" in st.session_state else "Por defecto (se carga al consultar)",
-        },
-        {
-            "Nodo": "CASPER",
-            "Rol": "Práctico / Sistémico",
-            "Motor principal": (
-                "OpenRouter: " + ", ".join(m for m in mc_act if m != "openrouter/free")
-                if any(m != "openrouter/free" for m in mc_act)
-                else "OpenRouter: openrouter/free"
-            ),
-            "Respaldo(s)": f"OpenRouter: openrouter/free → Groq: {fb_casper}",
-            "Estado": estado_casper if "modelos_casper" in st.session_state else "Por defecto (se carga al consultar)",
-        },
-        {
-            "Nodo": "NAOKO",
-            "Rol": "Árbitro / Veredicto final",
-            "Motor principal": "Gemini: " + ", ".join(MODELOS_NAOKO),
-            "Respaldo(s)": "Groq: " + " → ".join(MODELOS_NAOKO_GROQ),
-            "Estado": "Listo" if str(st.secrets.get("GEMINI_API_KEY", "")).strip() else "Sin GEMINI_API_KEY (usa Groq)",
-        },
-    ]
-    st.dataframe(tabla_ias, use_container_width=True, hide_index=True)
+        tabla_ias = [
+            {
+                "Nodo": "MELCHIOR",
+                "Rol": "Analítico / Técnico",
+                "Motor principal": "Groq: openai/gpt-oss-120b",
+                "Respaldo(s)": "Groq: openai/gpt-oss-20b",
+                "Estado": "Listo",
+            },
+            {
+                "Nodo": "BALTHASAR",
+                "Rol": "Crítico / Adversarial",
+                "Motor principal": f"Groq: {mb_act[0]}",
+                "Respaldo(s)": (
+                    f"Groq: {mb_act[1]} / OpenRouter: openrouter/free"
+                    if len(mb_act) > 1
+                    else "OpenRouter: openrouter/free"
+                ),
+                "Estado": "Cargado" if "modelos_balthasar" in st.session_state else "Por defecto (se carga al consultar)",
+            },
+            {
+                "Nodo": "CASPER",
+                "Rol": "Práctico / Sistémico",
+                "Motor principal": (
+                    "OpenRouter: " + ", ".join(m for m in mc_act if m != "openrouter/free")
+                    if any(m != "openrouter/free" for m in mc_act)
+                    else "OpenRouter: openrouter/free"
+                ),
+                "Respaldo(s)": f"OpenRouter: openrouter/free → Groq: {fb_casper}",
+                "Estado": estado_casper if "modelos_casper" in st.session_state else "Por defecto (se carga al consultar)",
+            },
+            {
+                "Nodo": "NAOKO",
+                "Rol": "Árbitro / Veredicto final",
+                "Motor principal": "Gemini: " + ", ".join(MODELOS_NAOKO),
+                "Respaldo(s)": "Groq: " + " → ".join(MODELOS_NAOKO_GROQ),
+                "Estado": "Listo" if str(st.secrets.get("GEMINI_API_KEY", "")).strip() else "Sin GEMINI_API_KEY (usa Groq)",
+            },
+        ]
+        st.dataframe(tabla_ias, use_container_width=True, hide_index=True)
 
     st.divider()
     st.subheader("Exportación y mantenimiento")
@@ -1432,7 +1439,7 @@ def arbitrar_naoko(q, rm, rb, rc, modo, hist=None, datos_web=None, groq_key=None
         try:
             client = genai.Client(
                 api_key=gemini_key,
-                http_options=types.HttpOptions(timeout=20000),
+                http_options=types.HttpOptions(timeout=16000),
             )
             for modelo_n in MODELOS_NAOKO:
                 try:
