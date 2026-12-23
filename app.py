@@ -55,13 +55,13 @@ MAX_FUENTES_WEB = 8
 MAX_FUENTES_WEB_FORZADA = 10
 MAX_LEN_SNIPPET = 500
 MAX_LEN_EXTRACTO = 700
-MAX_TOKENS_CONCISO = 1700
-MAX_TOKENS_DETALLADO = 2900
+MAX_TOKENS_DIRECTO = 950
+MAX_TOKENS_AMPLIADO = 3200
 
 MODELOS_NAOKO = ("gemini-3.5-flash-lite",)
 MODELOS_NAOKO_GROQ = ("openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b")
-MAX_TOKENS_NAOKO_CONCISO = 3400
-MAX_TOKENS_NAOKO_DETALLADO = 4800
+MAX_TOKENS_NAOKO_DIRECTO = 1800
+MAX_TOKENS_NAOKO_AMPLIADO = 5200
 
 REGION_DDG = "cl-es"
 IDIOMA_NOTICIAS = "es-419"
@@ -1202,7 +1202,13 @@ with st.sidebar:
         _borrar_param("vista")
         st.rerun()
     st.divider()
-    modo_profundidad = st.radio("Modo de respuesta:", ["Conciso", "Detallado"], index=0, horizontal=True)
+    modo_profundidad = st.radio(
+        "Modo de respuesta:",
+        ["Directo", "Ampliado"],
+        index=0,
+        horizontal=True,
+        help="Directo: respuesta principal y su justificación esencial. Ampliado: desarrollo concreto con todo el contexto relevante.",
+    )
     usar_web = st.toggle("Búsqueda web independiente", value=True)
     if st.button("Cambiar a modo claro" if st.session_state.tema == "oscuro" else "Cambiar a modo oscuro", use_container_width=True):
         cambiar_tema()
@@ -1316,9 +1322,24 @@ def _cargar_modelos_casper(ork):
         return ["openrouter/free"]
 
 # --- Nodos neutros ---
-INSTRUCCION_NODO = (
-    "Responde en español de forma neutral, objetiva y precisa, sin saludos ni títulos (#/##). "
-    "Usa: **Respuesta directa:** (2-3 líneas), **Puntos clave:** (viñetas cortas), **Matiz crítico:** (1-2 líneas)."
+INSTRUCCION_NODO_DIRECTO = (
+    "Responde en español de forma neutral, objetiva y directa, sin saludos ni títulos (#/##). "
+    "Enfócate en responder la consulta principal sin omitir la justificación clave. "
+    "Usa exactamente esta estructura breve (máximo ~180 palabras): "
+    "**Respuesta directa:** (1-2 líneas resolviendo la pregunta), "
+    "**Justificación clave:** (exactamente 3 viñetas cortas con los datos o razones esenciales), "
+    "**Matiz crítico:** (1 línea con la excepción o condición principal)."
+)
+
+INSTRUCCION_NODO_AMPLIADO = (
+    "Responde en español de forma neutral, objetiva y desarrollada, sin saludos ni títulos (#/##). "
+    "Desarrolla la consulta de forma concreta cubriendo toda la información relevante, causas, "
+    "ejemplos prácticos, comparaciones o condiciones aplicables sin caer en relleno. "
+    "Usa exactamente esta estructura: "
+    "**Respuesta principal:** (3-4 líneas con la conclusión y su contexto), "
+    "**Desarrollo y evidencia:** (5-7 viñetas sustanciales explicando el porqué, mecanismos, datos y casos), "
+    "**Comparativa o escenarios:** (cuando aplique, distingue alternativas o situaciones concretas), "
+    "**Riesgos y matices críticos:** (2-3 líneas sobre límites, supuestos o excepciones)."
 )
 
 PERSPECTIVAS_NODOS = {
@@ -1327,13 +1348,13 @@ PERSPECTIVAS_NODOS = {
     "CASPER": "Perspectiva práctica/sistémica: enfócate en impacto real, viabilidad, compensaciones y contexto.",
 }
 
+def _es_modo_ampliado(modo):
+    return str(modo or "").strip().lower() in ("ampliado", "detallado")
+
 def _msgs(hist, q, modo, rol=""):
     persp = PERSPECTIVAS_NODOS.get(rol, "")
-    sys_msg = (
-        INSTRUCCION_NODO
-        + (f" {persp}" if persp else "")
-        + (" Sé breve." if modo == "Conciso" else " Detalla con rigor.")
-    )
+    base = INSTRUCCION_NODO_AMPLIADO if _es_modo_ampliado(modo) else INSTRUCCION_NODO_DIRECTO
+    sys_msg = base + (f" {persp}" if persp else "")
     m = [{"role": "system", "content": sys_msg}]
     for t in hist[-4:]:
         m += [{"role": "user", "content": t["pregunta"]}, {"role": "assistant", "content": t["veredicto"]}]
@@ -1351,7 +1372,7 @@ def _es_cuota_o_auth(e):
     ))
 
 def _max_tok(modo):
-    return MAX_TOKENS_CONCISO if modo == "Conciso" else MAX_TOKENS_DETALLADO
+    return MAX_TOKENS_AMPLIADO if _es_modo_ampliado(modo) else MAX_TOKENS_DIRECTO
 
 def _llamar_openai(key, url, mod, msgs, max_tok, t_lim, reasoning_effort=None):
     def run():
@@ -1486,6 +1507,26 @@ def _armar_prompt_naoko(q, rm, rb, rc, modo, hist=None, datos_web=None):
         for i, f in enumerate(fuentes, 1)
     )
 
+    if _es_modo_ampliado(modo):
+        regla_modo = (
+            "MODO AMPLIADO (obligatorio):\n"
+            "- En '### 🎯 Respuesta Única Veraz': desarrolla de forma concreta y estructurada toda la "
+            "información importante (conclusión, fundamentos, escenarios/ejemplos, implicaciones y "
+            "recomendaciones prácticas si aplican). No resumas en exceso.\n"
+            "- En '### 🔍 Auditoría y Contradicciones': analiza por separado cada respuesta disponible, "
+            "contrastando afirmaciones, matices técnicos, omisiones y respaldo de las fuentes [F#].\n"
+            "- En '### 📊 Nivel de Consenso': explica con claridad el acuerdo semántico y el respaldo probatorio."
+        )
+    else:
+        regla_modo = (
+            "MODO DIRECTO (obligatorio):\n"
+            "- En '### 🎯 Respuesta Única Veraz': responde la consulta principal en un máximo de ~150-220 "
+            "palabras, incluyendo solo los datos y razones indispensables para justificar la respuesta. Sin relleno.\n"
+            "- En '### 🔍 Auditoría y Contradicciones': máximo 1 línea por nodo (MELCHIOR, BALTHASAR, CASPER) "
+            "más 1 línea sobre la evidencia web si existe.\n"
+            "- En '### 📊 Nivel de Consenso': máximo 2 viñetas breves (Acuerdo semántico y Respaldo probatorio)."
+        )
+
     sys_p = (
         "Eres NAOKO, el árbitro deliberativo independiente de MAGI. Tu tarea no es resumir ni "
         "promediar las respuestas: debes resolver la consulta por cuenta propia usando las tres "
@@ -1506,12 +1547,8 @@ def _armar_prompt_naoko(q, rm, rb, rc, modo, hist=None, datos_web=None):
         "FORMATO OBLIGATORIO, respetando exactamente estos tres encabezados:\n"
         "### 🎯 Respuesta Única Veraz\n"
         "### 🔍 Auditoría y Contradicciones\n"
-        "### 📊 Nivel de Consenso\n"
-        "En el último apartado distingue entre acuerdo semántico (si las conclusiones coinciden) y "
-        "respaldo probatorio (si están verificadas por evidencia), indicando si el consenso es alto, "
-        "parcial o bajo y por qué. "
-        + ("Sé conciso, pero no omitas contradicciones importantes." if modo == "Conciso" else
-           "Sé exhaustivo y preciso; prioriza el rigor sobre la brevedad.")
+        "### 📊 Nivel de Consenso\n\n"
+        + regla_modo
     )
 
     ctx = "\n".join(
@@ -1552,7 +1589,7 @@ def arbitrar_naoko(q, rm, rb, rc, modo, hist=None, datos_web=None, groq_key=None
         "error_web": " | ".join((datos_web or {}).get("motores_error") or []),
     }
 
-    max_tokens_naoko = MAX_TOKENS_NAOKO_CONCISO if modo == "Conciso" else MAX_TOKENS_NAOKO_DETALLADO
+    max_tokens_naoko = MAX_TOKENS_NAOKO_AMPLIADO if _es_modo_ampliado(modo) else MAX_TOKENS_NAOKO_DIRECTO
     errores = []
     gemini_key = str(st.secrets.get("GEMINI_API_KEY", "")).strip()
 
