@@ -41,7 +41,9 @@ DIAS_SESION_DEFAULT = 7
 # Tiempos, temperatura y límites optimizados
 TEMPERATURA_NODOS = 0.2
 TIMEOUT_INTENTO = 14.0
-TIMEOUT_INTENTO_CASPER = 4.5
+TIMEOUT_INTENTO_CASPER = 3.5
+PRESUPUESTO_CASPER_S = 11.5
+TIMEOUT_RESPALDO_GROQ_CASPER = 5.5
 COOLDOWN_OPENROUTER_CASPER_S = 180.0
 LIMITE_GLOBAL_NODOS = 28.0
 TIMEOUT_BUSQUEDA_WEB = 7.5
@@ -204,11 +206,7 @@ def registrar_metrica(nom, ok, t):
     m["suma_tiempo"] += float(t)
 
 def _ejecutar_con_timeout_real(fn, timeout_s):
-    """Ejecuta directamente; el cliente HTTP del proveedor aplica el timeout real.
-
-    Un Future con shutdown(wait=False) no cancela una petición HTTP ya iniciada y
-    podía dejar hilos consumiendo recursos después de informar un timeout.
-    """
+    """Ejecuta directamente; el cliente HTTP del proveedor aplica el timeout real."""
     return fn()
 
 
@@ -410,7 +408,6 @@ def _extraer_texto_url(url):
     if "news.google.com" in u.lower() or u.lower().split("?", 1)[0].endswith((".pdf", ".zip", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg")):
         return ""
     try:
-        # Redirecciones manuales: validar cada salto, no confiar en follow_redirects.
         with httpx.Client(
             headers={"User-Agent": UA_NAVEGADOR, "Accept": "text/html,application/xhtml+xml"},
             timeout=httpx.Timeout(TIMEOUT_EXTRACTO_WEB, connect=min(2.0, TIMEOUT_EXTRACTO_WEB)),
@@ -644,7 +641,6 @@ def registrar_evento_uso(usuario, ev):
         try:
             cur, sha, err_lectura = _leer_json_gh(ARCHIVO_USO)
             if err_lectura:
-                # Fallo de lectura no equivale a archivo inexistente: evita pisar métricas.
                 return
             rec = cur.setdefault("usuarios", {}).setdefault(usuario, {
                 "total_logins": 0, "ultimo_login": "", "ultima_actividad": "", "ultima_actividad_ts": 0,
@@ -734,7 +730,6 @@ def mostrar_panel_perfil(usuario, es_admin, chats):
     tel = (uso_raw.get("usuarios") or {}).get(usuario) or {}
     chats_con_mensajes = {cid: d for cid, d in chats.items() if d.get("mensajes")}
     total_turnos = sum(len(d.get("mensajes") or []) for d in chats_con_mensajes.values())
-    # Métrica histórica de disponibilidad operativa (no mide acuerdo semántico).
     consensos_4_4 = int(tel.get("consenso_4_4") or 0)
     consultas_tel = max(int(tel.get("consultas") or 0), total_turnos)
 
@@ -1285,6 +1280,7 @@ def consultar_balthasar(gk, ork, hist, q, mods, modo):
 def consultar_casper(gk, ork, hist, q, mods_or, fb_groq, modo, offset=0, or_cooldown_hasta=0.0, modelos_cooldown=None):
     t0, mt, det = time.time(), _max_tok(modo), []
     ahora = time.time()
+    limite_casper = t0 + PRESUPUESTO_CASPER_S
     cd_map = _limpiar_cooldowns_expirados(modelos_cooldown, ahora)
     or_en_cooldown = ahora < float(or_cooldown_hasta or 0.0)
 
@@ -1300,12 +1296,16 @@ def consultar_casper(gk, ork, hist, q, mods_or, fb_groq, modo, offset=0, or_cool
         det.append("OR:cooldown")
 
     if fb_groq:
-        tries.append((gk, "https://api.groq.com/openai/v1", fb_groq, " (respaldo Groq)", 8.0))
+        tries.append((gk, "https://api.groq.com/openai/v1", fb_groq, " (respaldo Groq)", TIMEOUT_RESPALDO_GROQ_CASPER))
 
     fallos_or = 0
     for key, url, mod, suf, tl in tries:
+        restante = limite_casper - time.time()
+        if restante < 0.8:
+            det.append(f"{mod + suf}:sin presupuesto de tiempo")
+            break
         try:
-            txt = _llamar_openai(key, url, mod, _msgs(hist, q, modo, "CASPER"), mt, tl)
+            txt = _llamar_openai(key, url, mod, _msgs(hist, q, modo, "CASPER"), mt, min(tl, restante))
             return {
                 "texto": txt,
                 "ok": True,
@@ -1583,7 +1583,7 @@ for idx, turno in enumerate(chat_act["mensajes"]):
                 registrar_evento_uso(usuario, {"tipo": "reintento"})
                 st.rerun()
             if cols[-1].button("Re-auditar con web forzada", key=f"w_{idx}", use_container_width=True):
-                with st.spinner("Re-auditando..."):
+                with st.spinner("Etapa 2/2 — NAOKO re-auditando con web forzada..."):
                     dw = buscar_web_independiente(turno["pregunta"], chat_act["mensajes"][:idx], True)
                     t0_n = time.time()
                     rn = arbitrar_naoko(
@@ -1638,6 +1638,7 @@ if pregunta:
         est = {"MELCHIOR": "⏳ esperando", "BALTHASAR": "⏳ esperando", "CASPER": "⏳ esperando"} | ({"WEB": "⏳ buscando"} if usar_web else {})
         box.markdown(tema_magi.render_panel_nodos(est), unsafe_allow_html=True)
 
+        # --- Etapa 1: Deliberación de la triada (y web) ---
         res_map, dw, lim = {}, None, time.time() + LIMITE_GLOBAL_NODOS
         ex = ThreadPoolExecutor(max_workers=4 if usar_web else 3)
         try:
@@ -1662,14 +1663,32 @@ if pregunta:
                         try:
                             r = fu.result()
                         except Exception as e:
-                            r = {"texto": f"[ERR] {_err(e)}", "ok": False, "tiempo": LIMITE_GLOBAL_NODOS, "modelo": "?", "error_resumen": _err(e)}
+                            r = {
+                                "texto": f"[ERR] {_err(e)}",
+                                "ok": False,
+                                "tiempo": LIMITE_GLOBAL_NODOS,
+                                "modelo": "?",
+                                "error_resumen": _err(e),
+                                "detalle_intentos": [_err(e)],
+                            }
                         res_map[nom] = r
                         est[nom] = f"{'✅' if r['ok'] else '❌'} {r['tiempo']}s"
                     box.markdown(tema_magi.render_panel_nodos(est), unsafe_allow_html=True)
             except FuturesTimeout:
                 pass
+
             for nom in ("MELCHIOR", "BALTHASAR", "CASPER"):
-                res_map.setdefault(nom, {"texto": "[TIMEOUT]", "ok": False, "tiempo": LIMITE_GLOBAL_NODOS, "modelo": "?", "error_resumen": "Timeout"})
+                if nom not in res_map:
+                    res_map[nom] = {
+                        "texto": "[TIMEOUT]",
+                        "ok": False,
+                        "tiempo": LIMITE_GLOBAL_NODOS,
+                        "modelo": "timeout",
+                        "error_resumen": "Timeout de etapa",
+                        "detalle_intentos": ["Timeout de etapa"],
+                    }
+                    est[nom] = f"❌ {LIMITE_GLOBAL_NODOS}s"
+                    box.markdown(tema_magi.render_panel_nodos(est), unsafe_allow_html=True)
         finally:
             ex.shutdown(wait=False, cancel_futures=True)
 
@@ -1683,7 +1702,10 @@ if pregunta:
         for n, r in (("MELCHIOR", rm), ("BALTHASAR", rb), ("CASPER", rc)):
             registrar_metrica(n, r["ok"], r["tiempo"])
 
-        with st.spinner("NAOKO auditando..."):
+        # --- Etapa 2: Arbitraje de NAOKO (estrictamente posterior) ---
+        est["NAOKO"] = "⏳ auditando"
+        box.markdown(tema_magi.render_panel_nodos(est), unsafe_allow_html=True)
+        with st.spinner("Etapa 2/2 — NAOKO auditando..."):
             t0_n = time.time()
             try:
                 rn = arbitrar_naoko(pregunta, rm, rb, rc, modo_profundidad, hist_c, dw, groq_key=gk)
@@ -1705,6 +1727,8 @@ if pregunta:
                 }
             t_naoko = round(time.time() - t0_n, 1)
             registrar_metrica("NAOKO", ok_n, t_naoko)
+            est["NAOKO"] = f"{'✅' if ok_n else '❌'} {t_naoko}s"
+            box.markdown(tema_magi.render_panel_nodos(est), unsafe_allow_html=True)
 
         turno = {
             "fecha": hora_actual(),
