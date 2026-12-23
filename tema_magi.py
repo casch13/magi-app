@@ -405,10 +405,11 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
         if not activo:
             return ""
         return (
-            f'<path d="{ruta}" stroke="#ffd180" stroke-width="5.2" stroke-linecap="butt" '
-            f'fill="none" stroke-dasharray="24 88" filter="url(#magiPulseGlow)">'
-            f'<animate attributeName="stroke-dashoffset" from="0" to="-112" '
-            f'dur="1.05s" begin="{delay:.2f}s" repeatCount="indefinite"/>'
+            f'<path d="{ruta}" pathLength="100" stroke="#ffd180" stroke-width="5.2" '
+            f'stroke-linecap="square" fill="none" stroke-dasharray="22 28" '
+            f'filter="url(#magiPulseGlow)">'
+            f'<animate attributeName="stroke-dashoffset" from="0" to="-100" '
+            f'dur="0.9s" begin="{delay:.2f}s" repeatCount="indefinite"/>'
             f'</path>'
         )
 
@@ -424,7 +425,6 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
     badge_txt = "審議中" if (b_busy or c_busy or m_busy or auditando) else "完了"
     alto = 296 if (compacta or modo_logo) else 348
 
-    # Rutas ancladas dentro de los bordes reales de los polígonos (sin escalones)
     enlace_izq = "M 304 244 L 244 268"
     enlace_der = "M 376 244 L 436 268"
     enlace_centro = "M 244 334 L 436 334"
@@ -438,14 +438,12 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
         f'<line x1="28" y1="146" x2="212" y2="146" stroke="{rail_cyan}" stroke-width="2.2"/>'
         f'<line x1="468" y1="138" x2="652" y2="138" stroke="{rail_cyan}" stroke-width="2.2"/>'
         f'<line x1="468" y1="146" x2="652" y2="146" stroke="{rail_cyan}" stroke-width="2.2"/>'
-        # Bus grueso continuo entre los 3 bloques
         f'<path d="{enlace_izq}" stroke="{cobre}" stroke-width="11" stroke-linecap="round" fill="none"/>'
         f'<path d="{enlace_der}" stroke="{cobre}" stroke-width="11" stroke-linecap="round" fill="none"/>'
         f'<path d="{enlace_centro}" stroke="{cobre}" stroke-width="11" stroke-linecap="square" fill="none"/>'
-        # Pulsos sobre las líneas activas
         f'{_pulso_linea(enlace_izq, b_busy or c_busy, 0.0)}'
-        f'{_pulso_linea(enlace_der, b_busy or m_busy, 0.25)}'
-        f'{_pulso_linea(enlace_centro, c_busy or m_busy, 0.5)}'
+        f'{_pulso_linea(enlace_der, b_busy or m_busy, 0.2)}'
+        f'{_pulso_linea(enlace_centro, c_busy or m_busy, 0.4)}'
     )
 
     meta_izq_svg = (
