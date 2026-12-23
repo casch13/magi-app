@@ -1764,7 +1764,7 @@ for idx, turno in enumerate(chat_act["mensajes"]):
             "CASPER": f"{'✅' if c_t.get('ok') else '❌'} {c_t.get('tiempo', '—')}s",
         }
         st.markdown(
-            f'<div class="magi-triada-strip">{tema_magi.render_triada_svg(estados_fijos, compacta=True, animada=False)}</div>',
+            f'<div class="magi-triada-strip">{tema_magi.render_triada_svg(estados_fijos, compacta=False, animada=False)}</div>',
             unsafe_allow_html=True,
         )
         st.markdown(turno["veredicto"])
