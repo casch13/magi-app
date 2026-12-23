@@ -99,6 +99,24 @@ def _borrar_param(clave):
     except Exception:
         pass
 
+def _sanitizar_pii(texto):
+    """Enmascara datos personales básicos antes de enviar consultas a terceros."""
+    if not texto:
+        return texto, 0
+    reemplazos = 0
+    patrones = [
+        (r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b", "[EMAIL]"),
+        (r"\b\d{1,2}\.?\d{3}\.?\d{3}-[\dkK]\b", "[RUT]"),
+        (r"\b(?:\+?\d{1,3}[\s-]?)?(?:\(?\d{2,4}\)?[\s-]?)?\d{3,4}[\s-]?\d{4}\b", "[TEL]"),
+        (r"\b(?:\d{1,3}\.){3}\d{1,3}\b", "[IP]"),
+        (r"\b(?:\d[ -]*?){13,19}\b", "[TARJETA]"),
+    ]
+    out = str(texto)
+    for pat, etq in patrones:
+        out, n = re.subn(pat, etq, out)
+        reemplazos += n
+    return out, reemplazos
+
 def _categorizar_error(msg):
     low = str(msg or "").lower()
     if "timeout" in low or "tiempo" in low or "presupuesto" in low:
@@ -1099,6 +1117,7 @@ def mostrar_panel_admin(usuarios_validos, admins):
 usuarios_validos = obtener_usuarios_secrets()
 admins = obtener_admins()
 st.session_state.setdefault("usuario_actual", None)
+st.session_state.setdefault("intentos_login_fallidos", 0)
 
 if not st.session_state.usuario_actual:
     tok = _obtener_param("sesion")
@@ -1129,7 +1148,11 @@ if not st.session_state.usuario_actual:
             u_in = st.text_input("USUARIO").strip().lower()
             p_in = st.text_input("CONTRASEÑA", type="password")
             if st.form_submit_button("ACCEDER A MAGI", type="primary", use_container_width=True):
+                fallos = int(st.session_state.get("intentos_login_fallidos") or 0)
+                if fallos >= 3:
+                    time.sleep(min(4.0, 0.8 * fallos))
                 if u_in in usuarios_validos and verificar_password(p_in, usuarios_validos[u_in]):
+                    st.session_state.intentos_login_fallidos = 0
                     st.session_state.usuario_actual = u_in
                     st.session_state.es_admin = u_in in admins
                     st.session_state.vista_actual = "chat"
@@ -1139,6 +1162,7 @@ if not st.session_state.usuario_actual:
                     registrar_evento_uso(u_in, {"tipo": "login"})
                     st.rerun()
                 else:
+                    st.session_state.intentos_login_fallidos = fallos + 1
                     st.error("Credenciales inválidas.")
         enfocar_campo_usuario_login()
     st.stop()
@@ -1210,6 +1234,10 @@ with st.sidebar:
         help="Directo: respuesta principal y su justificación esencial. Ampliado: desarrollo concreto con todo el contexto relevante.",
     )
     usar_web = st.toggle("Búsqueda web independiente", value=True)
+    with st.expander("Privacidad y sesión"):
+        filtrar_pii = st.toggle("Enmascarar datos personales (PII)", value=True, help="Reemplaza correos, RUT, teléfonos, IPs y tarjetas antes de enviarlos a terceros.")
+        sin_contexto = st.toggle("Consulta aislada (sin historial previo)", value=False, help="No envía turnos anteriores a los nodos ni a NAOKO.")
+        modo_efimero = st.toggle("Modo efímero (no guardar en GitHub)", value=False, help="Mantiene el turno solo en esta sesión y omite registro en uso_sistema.json.")
     if st.button("Cambiar a modo claro" if st.session_state.tema == "oscuro" else "Cambiar a modo oscuro", use_container_width=True):
         cambiar_tema()
     chat_act = st.session_state.chats[st.session_state.chat_actual]
@@ -1725,8 +1753,9 @@ if not chat_act["mensajes"]:
 
 for idx, turno in enumerate(chat_act["mensajes"]):
     with st.chat_message("user", avatar="👤"):
+        etq_priv = " • 🔒 efímero" if turno.get("efimero") else ""
         if turno.get("fecha"):
-            st.caption(turno["fecha"])
+            st.caption(f"{turno['fecha']}{etq_priv}")
         st.markdown(turno["pregunta"])
     with st.chat_message("assistant", avatar="⚖️"):
         st.markdown(turno["veredicto"])
@@ -1736,30 +1765,34 @@ for idx, turno in enumerate(chat_act["mensajes"]):
             fb_ok, fb_bad, col_r, col_w = st.columns([1, 1, 3, 3])
             if fb_ok.button("👍", key=f"fb_ok_{idx}", help="Marcar respuesta como útil", use_container_width=True, disabled=bool(turno.get("feedback"))):
                 turno["feedback"] = "util"
-                st.session_state.chats, _ = guardar_historial_github(usuario, st.session_state.chats, id_editado=st.session_state.chat_actual)
-                registrar_evento_uso(usuario, {"tipo": "feedback", "valor": "util"})
+                if not turno.get("efimero"):
+                    st.session_state.chats, _ = guardar_historial_github(usuario, st.session_state.chats, id_editado=st.session_state.chat_actual)
+                    registrar_evento_uso(usuario, {"tipo": "feedback", "valor": "util"})
                 st.toast("¡Gracias por tu feedback!", icon="👍")
                 st.rerun()
             if fb_bad.button("👎", key=f"fb_bad_{idx}", help="Marcar respuesta como imprecisa o incompleta", use_container_width=True, disabled=bool(turno.get("feedback"))):
                 turno["feedback"] = "impreciso"
-                st.session_state.chats, _ = guardar_historial_github(usuario, st.session_state.chats, id_editado=st.session_state.chat_actual)
-                registrar_evento_uso(usuario, {"tipo": "feedback", "valor": "impreciso"})
+                if not turno.get("efimero"):
+                    st.session_state.chats, _ = guardar_historial_github(usuario, st.session_state.chats, id_editado=st.session_state.chat_actual)
+                    registrar_evento_uso(usuario, {"tipo": "feedback", "valor": "impreciso"})
                 st.toast("Feedback registrado para mejorar MAGI", icon="📝")
                 st.rerun()
             if not (m_t.get("ok") and b_t.get("ok") and c_t.get("ok")):
                 if col_r.button("Reintentar 3/3", key=f"r_{idx}", use_container_width=True):
                     st.session_state.reintentar_texto = turno["pregunta"]
                     chat_act["mensajes"].pop()
-                    st.session_state.chats, _ = guardar_historial_github(usuario, st.session_state.chats, id_editado=st.session_state.chat_actual)
-                    registrar_evento_uso(usuario, {"tipo": "reintento"})
+                    if not turno.get("efimero"):
+                        st.session_state.chats, _ = guardar_historial_github(usuario, st.session_state.chats, id_editado=st.session_state.chat_actual)
+                        registrar_evento_uso(usuario, {"tipo": "reintento"})
                     st.rerun()
             if col_w.button("Re-auditar con web forzada", key=f"w_{idx}", use_container_width=True):
                 with st.spinner("Etapa 2/2 — NAOKO re-auditando con web forzada..."):
-                    dw = buscar_web_independiente(turno["pregunta"], chat_act["mensajes"][:idx], True)
+                    hist_re = [] if sin_contexto else chat_act["mensajes"][:idx]
+                    dw = buscar_web_independiente(turno["pregunta"], hist_re, True)
                     t0_n = time.time()
                     rn = arbitrar_naoko(
                         turno["pregunta"], m_t, b_t, c_t, modo_profundidad,
-                        chat_act["mensajes"][:idx], dw, groq_key=st.secrets.get("GROQ_API_KEY")
+                        hist_re, dw, groq_key=st.secrets.get("GROQ_API_KEY")
                     )
                     registrar_metrica("NAOKO", not str(rn.get("texto", "")).startswith("❌"), round(time.time() - t0_n, 1))
                     turno.update({
@@ -1776,17 +1809,21 @@ for idx, turno in enumerate(chat_act["mensajes"]):
                         "error_web": rn.get("error_web", "")
                     })
                     chat_act["actualizado_ts"] = time.time()
-                    st.session_state.chats, _ = guardar_historial_github(usuario, st.session_state.chats, id_editado=st.session_state.chat_actual)
-                    registrar_evento_uso(usuario, {"tipo": "reauditoria", "fuentes_web": len(rn["fuentes"])})
+                    if not turno.get("efimero"):
+                        st.session_state.chats, _ = guardar_historial_github(usuario, st.session_state.chats, id_editado=st.session_state.chat_actual)
+                        registrar_evento_uso(usuario, {"tipo": "reauditoria", "fuentes_web": len(rn["fuentes"])})
                     st.rerun()
 
 q_in = st.chat_input("Escribe tu consulta para MAGI...")
-pregunta = st.session_state.reintentar_texto or q_in
+pregunta_raw = st.session_state.reintentar_texto or q_in
 st.session_state.reintentar_texto = None
 
-if pregunta:
-    if not chat_act["mensajes"]:
-        chat_act["titulo"] = pregunta[:28] + ("..." if len(pregunta) > 28 else "")
+if pregunta_raw:
+    pregunta_envio, n_pii = _sanitizar_pii(pregunta_raw) if filtrar_pii else (pregunta_raw, 0)
+    if n_pii > 0:
+        st.toast(f"Privacidad: {n_pii} dato(s) personal(es) enmascarado(s) antes de enviar.", icon="🛡️")
+    if not chat_act["mensajes"] and not modo_efimero:
+        chat_act["titulo"] = pregunta_envio[:28] + ("..." if len(pregunta_envio) > 28 else "")
         chat_act["fecha"] = hora_actual()
     gk, ork = st.secrets["GROQ_API_KEY"], st.secrets["OPENROUTER_API_KEY"]
     if "modelos_balthasar" not in st.session_state:
@@ -1799,11 +1836,11 @@ if pregunta:
     off = st.session_state.casper_offset
     cd_or_hasta = float(st.session_state.casper_or_cooldown_hasta or 0.0)
     cd_modelos = _limpiar_cooldowns_expirados(st.session_state.casper_or_modelos_cooldown, time.time())
-    hist_c = list(chat_act["mensajes"])
+    hist_c = [] if sin_contexto else list(chat_act["mensajes"])
 
     with st.chat_message("user", avatar="👤"):
-        st.caption(hora_actual())
-        st.markdown(pregunta)
+        st.caption(hora_actual() + (" • 🔒 efímero" if modo_efimero else ""))
+        st.markdown(pregunta_envio)
     with st.chat_message("assistant", avatar="⚖️"):
         box = st.empty()
         est = {"MELCHIOR": "⏳ esperando", "BALTHASAR": "⏳ esperando", "CASPER": "⏳ esperando"} | ({"WEB": "⏳ buscando"} if usar_web else {})
@@ -1815,12 +1852,12 @@ if pregunta:
         ex = ThreadPoolExecutor(max_workers=4 if usar_web else 3)
         try:
             futs = {
-                ex.submit(consultar_melchior, gk, hist_c, pregunta, modo_profundidad): "MELCHIOR",
-                ex.submit(consultar_balthasar, gk, ork, hist_c, pregunta, mb, modo_profundidad): "BALTHASAR",
-                ex.submit(consultar_casper, gk, ork, hist_c, pregunta, mc, fb_g, modo_profundidad, off, cd_or_hasta, cd_modelos): "CASPER",
+                ex.submit(consultar_melchior, gk, hist_c, pregunta_envio, modo_profundidad): "MELCHIOR",
+                ex.submit(consultar_balthasar, gk, ork, hist_c, pregunta_envio, mb, modo_profundidad): "BALTHASAR",
+                ex.submit(consultar_casper, gk, ork, hist_c, pregunta_envio, mc, fb_g, modo_profundidad, off, cd_or_hasta, cd_modelos): "CASPER",
             }
             if usar_web:
-                futs[ex.submit(buscar_web_independiente, pregunta, hist_c, False)] = "WEB"
+                futs[ex.submit(buscar_web_independiente, pregunta_envio, hist_c, False)] = "WEB"
             try:
                 for fu in as_completed(futs, timeout=max(0.1, lim - time.time())):
                     nom = futs[fu]
@@ -1882,7 +1919,7 @@ if pregunta:
         with st.spinner("Etapa 2/2 — NAOKO auditando..."):
             t0_n = time.time()
             try:
-                rn = arbitrar_naoko(pregunta, rm, rb, rc, modo_profundidad, hist_c, dw, groq_key=gk)
+                rn = arbitrar_naoko(pregunta_envio, rm, rb, rc, modo_profundidad, hist_c, dw, groq_key=gk)
                 ok_n = not str(rn.get("texto", "")).startswith("❌")
             except Exception as e:
                 ok_n = False
@@ -1907,11 +1944,12 @@ if pregunta:
         turno = {
             "fecha": hora_actual(),
             "fecha_iso": fecha_iso_actual(),
-            "pregunta": pregunta,
+            "pregunta": pregunta_envio,
             "veredicto": rn["texto"],
             "modelo_naoko": rn.get("modelo_naoko", ""),
             "intentos_naoko": rn.get("intentos_naoko", []),
             "modo": modo_profundidad,
+            "efimero": bool(modo_efimero),
             "fuentes": rn["fuentes"],
             "consultas_web": rn.get("consultas_web") or [],
             "motores_web_ok": rn.get("motores_web_ok") or [],
@@ -1926,27 +1964,28 @@ if pregunta:
         }
         chat_act["mensajes"].append(turno)
         chat_act["actualizado_ts"] = time.time()
-        st.session_state.chats, _ = guardar_historial_github(usuario, st.session_state.chats, id_editado=st.session_state.chat_actual)
-        extractos_ok = sum(1 for f in (rn.get("fuentes") or []) if f.get("extracto"))
-        registrar_evento_uso(usuario, {
-            "tipo": "consulta",
-            "modo": modo_profundidad,
-            "consenso_3_3": bool(rm["ok"] and rb["ok"] and rc["ok"]),
-            "consenso_4_4": bool(rm["ok"] and rb["ok"] and rc["ok"] and ok_n),
-            "web_activa": bool(rn["web_activa"]),
-            "fuentes_web": len(rn["fuentes"]),
-            "extractos_web": extractos_ok,
-            "t_etapa1": t_etapa1,
-            "t_web": t_web,
-            "t_naoko": t_naoko,
-            "casper_fallback_groq": "respaldo Groq" in str(rc.get("modelo") or ""),
-            "naoko_fallback_groq": "respaldo Groq" in str(rn.get("modelo_naoko") or ""),
-            "nodos": {
-                "MELCHIOR": {"ok": rm["ok"], "tiempo": rm["tiempo"], "modelo": rm["modelo"], "error_resumen": rm.get("error_resumen", "")},
-                "BALTHASAR": {"ok": rb["ok"], "tiempo": rb["tiempo"], "modelo": rb["modelo"], "error_resumen": rb.get("error_resumen", "")},
-                "CASPER": {"ok": rc["ok"], "tiempo": rc["tiempo"], "modelo": rc["modelo"], "error_resumen": rc.get("error_resumen", "")},
-                "NAOKO": {"ok": ok_n, "tiempo": t_naoko, "modelo": rn.get("modelo_naoko", ""), "error_resumen": rn.get("error_web", "") if not ok_n else ""},
-            }
-        })
-        st.session_state.pop("admin_cache", None)
+        if not modo_efimero:
+            st.session_state.chats, _ = guardar_historial_github(usuario, st.session_state.chats, id_editado=st.session_state.chat_actual)
+            extractos_ok = sum(1 for f in (rn.get("fuentes") or []) if f.get("extracto"))
+            registrar_evento_uso(usuario, {
+                "tipo": "consulta",
+                "modo": modo_profundidad,
+                "consenso_3_3": bool(rm["ok"] and rb["ok"] and rc["ok"]),
+                "consenso_4_4": bool(rm["ok"] and rb["ok"] and rc["ok"] and ok_n),
+                "web_activa": bool(rn["web_activa"]),
+                "fuentes_web": len(rn["fuentes"]),
+                "extractos_web": extractos_ok,
+                "t_etapa1": t_etapa1,
+                "t_web": t_web,
+                "t_naoko": t_naoko,
+                "casper_fallback_groq": "respaldo Groq" in str(rc.get("modelo") or ""),
+                "naoko_fallback_groq": "respaldo Groq" in str(rn.get("modelo_naoko") or ""),
+                "nodos": {
+                    "MELCHIOR": {"ok": rm["ok"], "tiempo": rm["tiempo"], "modelo": rm["modelo"], "error_resumen": rm.get("error_resumen", "")},
+                    "BALTHASAR": {"ok": rb["ok"], "tiempo": rb["tiempo"], "modelo": rb["modelo"], "error_resumen": rb.get("error_resumen", "")},
+                    "CASPER": {"ok": rc["ok"], "tiempo": rc["tiempo"], "modelo": rc["modelo"], "error_resumen": rc.get("error_resumen", "")},
+                    "NAOKO": {"ok": ok_n, "tiempo": t_naoko, "modelo": rn.get("modelo_naoko", ""), "error_resumen": rn.get("error_web", "") if not ok_n else ""},
+                }
+            })
+            st.session_state.pop("admin_cache", None)
         st.rerun()
