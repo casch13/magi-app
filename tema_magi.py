@@ -400,7 +400,6 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
         "busy": ("#c96a00" if claro else "#ff9d00", "rgba(201,106,0,0.15)" if claro else "rgba(255,157,0,0.14)"),
     }
 
-    # Hexágonos más grandes y distancia orbital reducida (equilátera desde 240, 162)
     cx, cy = 240.0, 162.0
     radio_orbita = 86.0
     radio_hex = 52.0 if modo_logo else 58.0
@@ -441,27 +440,27 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
         )
 
         if es_busy:
-            for offset_i in (0, 1):
-                dur = 1.08 + idx * 0.10
-                begin = -(dur * 0.5 * offset_i) + idx * 0.18
-                partes_pulsos.append(
-                    f'<g filter="url(#evaGlow)">'
-                    f'<circle r="6.2" fill="#ff9d00" fill-opacity="0.34">'
-                    f'<animateMotion path="{ruta}" dur="{dur:.2f}s" begin="{begin:.2f}s" repeatCount="indefinite"/></circle>'
-                    f'<circle r="3.6" fill="#ff6a00">'
-                    f'<animateMotion path="{ruta}" dur="{dur:.2f}s" begin="{begin:.2f}s" repeatCount="indefinite"/></circle>'
-                    f'</g>'
-                )
+            dur = 1.15 + idx * 0.14
+            begin = idx * 0.35
+            partes_pulsos.append(
+                '<g>'
+                '<circle r="4.0" fill="#ffb830" stroke="#ff5a00" stroke-width="1.2">'
+                f'<animateMotion path="{ruta}" dur="{dur:.2f}s" begin="{begin:.2f}s" repeatCount="indefinite"/></circle>'
+                '<circle r="7.5" fill="none" stroke="#ff9d00" stroke-opacity="0.55" stroke-width="1">'
+                f'<animateMotion path="{ruta}" dur="{dur:.2f}s" begin="{begin:.2f}s" repeatCount="indefinite"/>'
+                '<animate attributeName="r" values="5;10;5" dur="1.15s" repeatCount="indefinite"/></circle>'
+                '</g>'
+            )
 
         partes_hex.append(
-            f'<g>'
+            '<g>'
             f'<polygon points="{_hex_points(x, y, radio_hex)}" fill="{fill}" stroke="{stroke}" stroke-width="2.5"/>'
             f'<polygon points="{_hex_points(x, y, radio_hex - 6.5)}" fill="none" stroke="{stroke}" stroke-opacity="0.38" stroke-width="1"/>'
             f'<text x="{x:.1f}" y="{y - 19:.1f}" text-anchor="middle" fill="{sub_nodo}" font-size="8.0" letter-spacing="1.3" font-family="monospace">MAGI // NODO</text>'
             f'<text x="{x:.1f}" y="{y + 2:.1f}" text-anchor="middle" fill="{texto_nodo}" font-size="11.6" font-weight="800" letter-spacing="1.0" font-family="monospace">{nombre}</text>'
             f'<line x1="{x - 28:.1f}" y1="{y + 12:.1f}" x2="{x + 28:.1f}" y2="{y + 12:.1f}" stroke="{stroke}" stroke-opacity="0.45" stroke-width="1"/>'
             f'<text x="{x:.1f}" y="{y + 27:.1f}" text-anchor="middle" fill="{stroke}" font-size="9.6" font-weight="700" font-family="monospace">{val_limpio}</text>'
-            f'</g>'
+            '</g>'
         )
 
     naoko_val = str(est.get("NAOKO", "")).lower()
@@ -483,7 +482,7 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
         '<div style="display:flex;justify-content:center;width:100%;margin:2px 0 4px;">'
         f'<svg viewBox="0 0 480 326" width="580" height="{alto}" style="width:100%;max-width:580px;height:auto;overflow:visible;">'
         '<defs><filter id="evaGlow" x="-80%" y="-80%" width="260%" height="260%">'
-        '<feGaussianBlur stdDeviation="3.4" result="blur"/><feMerge>'
+        '<feGaussianBlur stdDeviation="1.4" result="blur"/><feMerge>'
         '<feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>'
         '<path d="M 38 176 L 24 176 L 24 274 L 38 274" fill="none" stroke="#c96a00" stroke-opacity="0.5" stroke-width="1.3"/>'
         '<path d="M 442 176 L 456 176 L 456 274 L 442 274" fill="none" stroke="#c96a00" stroke-opacity="0.5" stroke-width="1.3"/>'
