@@ -624,13 +624,34 @@ def mostrar_panel_perfil(usuario, es_admin, chats):
     total_turnos = sum(len(d.get("mensajes") or []) for d in chats_con_mensajes.values())
     consensos_3_3 = int(tel.get("consenso_3_3") or 0)
     consultas_tel = max(int(tel.get("consultas") or 0), total_turnos)
-    tasa_3_3 = f"{round((consensos_3_3 / int(tel['consultas'])) * 100)}%" if int(tel.get("consultas") or 0) > 0 else "—"
+
+    st.session_state.setdefault("metricas_reset_ts", 0.0)
+    reset_ts = float(st.session_state.get("metricas_reset_ts") or 0.0)
+
+    if reset_ts > 0:
+        consultas_perfil = sum(
+            1
+            for d in chats_con_mensajes.values()
+            for _ in (d.get("mensajes") or [])
+            if float(d.get("actualizado_ts") or 0.0) >= reset_ts
+        )
+        fuentes_perfil = sum(
+            len(m.get("fuentes") or [])
+            for d in chats_con_mensajes.values()
+            for m in (d.get("mensajes") or [])
+            if float(d.get("actualizado_ts") or 0.0) >= reset_ts
+        )
+        tasa_3_3 = "—"
+    else:
+        consultas_perfil = consultas_tel
+        fuentes_perfil = int(tel.get("fuentes_web_total") or 0)
+        tasa_3_3 = f"{round((consensos_3_3 / int(tel['consultas'])) * 100)}%" if int(tel.get("consultas") or 0) > 0 else "—"
 
     k1, k2, k3, k4 = st.columns(4)
     k1.metric("Chats guardados", len(chats_con_mensajes))
-    k2.metric("Consultas", consultas_tel)
+    k2.metric("Consultas", consultas_perfil)
     k3.metric("Nodos 3/3 OK", tasa_3_3)
-    k4.metric("Fuentes web", int(tel.get("fuentes_web_total") or 0))
+    k4.metric("Fuentes web", fuentes_perfil)
 
     st.subheader("Información de la cuenta")
     col_a, col_b = st.columns(2)
@@ -645,11 +666,11 @@ def mostrar_panel_perfil(usuario, es_admin, chats):
 
     st.divider()
     st.subheader("Exportación y mantenimiento")
-    col_e1, col_e2 = st.columns(2)
+    col_e1, col_e2, col_e3 = st.columns(3)
     with col_e1:
         respaldo_json = json.dumps(chats_con_mensajes, ensure_ascii=False, indent=2)
         st.download_button(
-            "Descargar todo mi historial (.json)",
+            "Descargar historial (.json)",
             respaldo_json,
             f"MAGI_historial_{usuario}_{fecha_iso_actual()}.json",
             "application/json",
@@ -665,6 +686,12 @@ def mostrar_panel_perfil(usuario, es_admin, chats):
             st.session_state.pop("modelos_balthasar", None)
             st.session_state.pop("modelos_casper", None)
             st.toast("Caché y cooldowns restablecidos", icon="✅")
+    with col_e3:
+        if st.button("Resetear mis métricas", use_container_width=True):
+            st.session_state.metricas_reset_ts = time.time()
+            st.session_state.pop("metricas_nodos", None)
+            st.toast("Métricas personales reiniciadas (el historial de Admin se mantiene)", icon="🔄")
+            st.rerun()
 
     st.divider()
     st.subheader("Zona de peligro")
@@ -823,6 +850,7 @@ st.session_state.setdefault("reintentar_texto", None)
 st.session_state.setdefault("casper_offset", 0)
 st.session_state.setdefault("casper_or_cooldown_hasta", 0.0)
 st.session_state.setdefault("casper_or_modelos_cooldown", {})
+st.session_state.setdefault("metricas_reset_ts", 0.0)
 
 # --- Barra lateral ---
 with st.sidebar:
@@ -855,7 +883,7 @@ with st.sidebar:
         _borrar_param("vista")
         for k in (
             "usuario_actual", "es_admin", "vista_actual", "chats", "chat_actual",
-            "reintentar_texto", "metricas_nodos", "casper_offset",
+            "reintentar_texto", "metricas_nodos", "metricas_reset_ts", "casper_offset",
             "casper_or_cooldown_hasta", "casper_or_modelos_cooldown", "admin_cache"
         ):
             st.session_state.pop(k, None)
@@ -878,7 +906,7 @@ with st.sidebar:
         st.download_button("Exportar (.md)", md, f"MAGI_{chat_act['titulo'][:18]}.md", "text/markdown", use_container_width=True)
     if st.session_state.get("metricas_nodos"):
         with st.expander("Salud de nodos"):
-            for nom in ("MELCHIOR", "BALTHASAR", "CASPER"):
+            for nom in ("MELCHIOR", "BALTHASAR", "CASPER", "NAOKO"):
                 m = st.session_state.metricas_nodos.get(nom)
                 if m and m["total"]:
                     st.caption(f"**{nom}**: {round(m['ok'] / m['total'] * 100)}% • ~{round(m['suma_tiempo'] / m['total'], 1)}s")
@@ -1355,10 +1383,12 @@ for idx, turno in enumerate(chat_act["mensajes"]):
             if cols[-1].button("Re-auditar con web forzada", key=f"w_{idx}", use_container_width=True):
                 with st.spinner("Re-auditando..."):
                     dw = buscar_web_independiente(turno["pregunta"], chat_act["mensajes"][:idx], True)
+                    t0_n = time.time()
                     rn = arbitrar_naoko(
                         turno["pregunta"], m_t, b_t, c_t, modo_profundidad,
                         chat_act["mensajes"][:idx], dw, groq_key=st.secrets.get("GROQ_API_KEY")
                     )
+                    registrar_metrica("NAOKO", not str(rn.get("texto", "")).startswith("❌"), round(time.time() - t0_n, 1))
                     turno.update({
                         "veredicto": rn["texto"],
                         "modelo_naoko": rn.get("modelo_naoko", ""),
@@ -1452,9 +1482,12 @@ if pregunta:
             registrar_metrica(n, r["ok"], r["tiempo"])
 
         with st.spinner("NAOKO auditando..."):
+            t0_n = time.time()
             try:
                 rn = arbitrar_naoko(pregunta, rm, rb, rc, modo_profundidad, hist_c, dw, groq_key=gk)
+                ok_n = not str(rn.get("texto", "")).startswith("❌")
             except Exception as e:
+                ok_n = False
                 rn = {
                     "texto": f"❌ **Error en NAOKO:** {_err(e)}",
                     "modelo_naoko": "",
@@ -1468,6 +1501,7 @@ if pregunta:
                     "web_desactivada": not usar_web,
                     "error_web": _err(e)
                 }
+            registrar_metrica("NAOKO", ok_n, round(time.time() - t0_n, 1))
 
         turno = {
             "fecha": hora_actual(),
