@@ -610,6 +610,14 @@ def inicializar_chats_usuario(usuario):
     st.session_state.chat_actual = id_vacio
 
 # --- Perfil de usuario ---
+def _turno_4_4_ok(turno):
+    m = turno.get("melchior") or {}
+    b = turno.get("balthasar") or {}
+    c = turno.get("casper") or {}
+    veredicto = str(turno.get("veredicto") or "")
+    ok_naoko = bool(veredicto) and not veredicto.startswith("❌")
+    return bool(m.get("ok") and b.get("ok") and c.get("ok") and ok_naoko)
+
 def mostrar_panel_perfil(usuario, es_admin, chats):
     st.markdown(
         f'<div class="magi-topbar"><div><span class="magi-topbar-name">MAGI // PERFIL</span> '
@@ -630,23 +638,38 @@ def mostrar_panel_perfil(usuario, es_admin, chats):
     reset_ts = float(st.session_state.get("metricas_reset_ts") or 0.0)
 
     if reset_ts > 0:
-        consultas_perfil = sum(
-            1
-            for d in chats_con_mensajes.values()
-            for _ in (d.get("mensajes") or [])
-            if float(d.get("actualizado_ts") or 0.0) >= reset_ts
-        )
-        fuentes_perfil = sum(
-            len(m.get("fuentes") or [])
+        turnos_post = [
+            m
             for d in chats_con_mensajes.values()
             for m in (d.get("mensajes") or [])
             if float(d.get("actualizado_ts") or 0.0) >= reset_ts
-        )
-        tasa_4_4 = "—"
+        ]
+        consultas_perfil = len(turnos_post)
+        fuentes_perfil = sum(len(m.get("fuentes") or []) for m in turnos_post)
+        if consultas_perfil > 0:
+            ok_post = sum(1 for m in turnos_post if _turno_4_4_ok(m))
+            tasa_4_4 = f"{round((ok_post / consultas_perfil) * 100)}%"
+        else:
+            tasa_4_4 = "—"
     else:
         consultas_perfil = consultas_tel
         fuentes_perfil = int(tel.get("fuentes_web_total") or 0)
-        tasa_4_4 = f"{round((consensos_4_4 / int(tel['consultas'])) * 100)}%" if int(tel.get("consultas") or 0) > 0 else "—"
+        denom = int(tel.get("consultas") or 0) or total_turnos
+        if denom > 0 and consensos_4_4 > 0:
+            tasa_4_4 = f"{round((min(consensos_4_4, denom) / denom) * 100)}%"
+        else:
+            # Respaldo con métricas de sesión si el JSON aún no tiene consenso acumulado
+            metricas = st.session_state.get("metricas_nodos") or {}
+            ratios = [
+                (m["ok"] / m["total"])
+                for nom in ("MELCHIOR", "BALTHASAR", "CASPER", "NAOKO")
+                for m in [metricas.get(nom)]
+                if m and m.get("total")
+            ]
+            if ratios:
+                tasa_4_4 = f"{round((sum(ratios) / len(ratios)) * 100)}%"
+            else:
+                tasa_4_4 = "—"
 
     k1, k2, k3, k4 = st.columns(4)
     k1.metric("Chats guardados", len(chats_con_mensajes))
