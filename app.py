@@ -1725,7 +1725,6 @@ def mostrar_registro(turno):
     }
     etqs = [f"{n} {estados_svg[n]}" for n in ("MELCHIOR", "BALTHASAR", "CASPER")]
     with st.expander(f"Registro de Deliberación | {' • '.join(etqs)}"):
-        st.markdown(tema_magi.render_triada_svg(estados_svg, compacta=True), unsafe_allow_html=True)
         meta_j = []
         if turno.get("modelo_naoko"):
             meta_j.append(f"Juez NAOKO: `{turno['modelo_naoko']}`")
@@ -1758,10 +1757,19 @@ for idx, turno in enumerate(chat_act["mensajes"]):
             st.caption(f"{turno['fecha']}{etq_priv}")
         st.markdown(turno["pregunta"])
     with st.chat_message("assistant", avatar="⚖️"):
+        m_t, b_t, c_t = turno.get("melchior") or {}, turno.get("balthasar") or {}, turno.get("casper") or {}
+        estados_fijos = {
+            "MELCHIOR": f"{'✅' if m_t.get('ok') else '❌'} {m_t.get('tiempo', '—')}s",
+            "BALTHASAR": f"{'✅' if b_t.get('ok') else '❌'} {b_t.get('tiempo', '—')}s",
+            "CASPER": f"{'✅' if c_t.get('ok') else '❌'} {c_t.get('tiempo', '—')}s",
+        }
+        st.markdown(
+            f'<div class="magi-triada-strip">{tema_magi.render_triada_svg(estados_fijos, compacta=True, animada=False)}</div>',
+            unsafe_allow_html=True,
+        )
         st.markdown(turno["veredicto"])
         mostrar_registro(turno)
         if idx == len(chat_act["mensajes"]) - 1:
-            m_t, b_t, c_t = turno.get("melchior") or {}, turno.get("balthasar") or {}, turno.get("casper") or {}
             fb_ok, fb_bad, col_r, col_w = st.columns([1, 1, 3, 3])
             if fb_ok.button("👍", key=f"fb_ok_{idx}", help="Marcar respuesta como útil", use_container_width=True, disabled=bool(turno.get("feedback"))):
                 turno["feedback"] = "util"
