@@ -502,6 +502,43 @@ def guardar_historial_github(u, chats, id_eliminado=None, id_editado=None):
             time.sleep(0.4)
     return chats, "Conflicto 409"
 
+def vaciar_historial_github(usuario):
+    """Sobrescribe historial_{usuario}.json en GitHub con una sola conversación limpia."""
+    fn = f"historial_{usuario}.json"
+    url = f"https://api.github.com/repos/{REPO_HISTORIAL}/contents/{fn}"
+    nuevo_id = str(uuid.uuid4())
+    chats_limpios = {
+        nuevo_id: {
+            "titulo": "Nueva conversación",
+            "fecha": hora_actual(),
+            "actualizado_ts": time.time(),
+            "mensajes": []
+        }
+    }
+    for i in range(3):
+        try:
+            _, sha, err = _leer_json_gh(fn)
+            if err and sha is None:
+                return None, None, err
+            payload = {
+                "message": f"Reset historial {usuario} ({hora_actual()})",
+                "content": base64.b64encode(json.dumps(chats_limpios, ensure_ascii=False, indent=2).encode()).decode()
+            }
+            if sha:
+                payload["sha"] = sha
+            rp = httpx.put(url, headers={**_hdr_gh(), "Cache-Control": "no-cache"}, json=payload, timeout=15.0)
+            if rp.status_code in (200, 201):
+                return chats_limpios, nuevo_id, None
+            if rp.status_code == 409:
+                time.sleep(0.4)
+                continue
+            return None, None, f"HTTP {rp.status_code}"
+        except Exception as e:
+            if i == 2:
+                return None, None, str(e)
+            time.sleep(0.4)
+    return None, None, "Conflicto 409"
+
 def registrar_evento_uso(usuario, ev):
     url = f"https://api.github.com/repos/{REPO_HISTORIAL}/contents/{ARCHIVO_USO}"
     for _ in range(3):
@@ -570,6 +607,95 @@ def inicializar_chats_usuario(usuario):
         }
     st.session_state.chats = chats
     st.session_state.chat_actual = id_vacio
+
+# --- Perfil de usuario ---
+def mostrar_panel_perfil(usuario, es_admin, chats):
+    st.markdown(
+        f'<div class="magi-topbar"><div><span class="magi-topbar-name">MAGI // PERFIL</span> '
+        f'<span class="magi-topbar-tag">{usuario.upper()}</span></div>'
+        f'<span class="magi-pill {"magi-pill-amber" if es_admin else "magi-pill-ok"}">'
+        f'{"ADMIN" if es_admin else "OPERADOR"}</span></div>',
+        unsafe_allow_html=True
+    )
+
+    uso_raw, _, _ = _leer_json_gh(ARCHIVO_USO)
+    tel = (uso_raw.get("usuarios") or {}).get(usuario) or {}
+    chats_con_mensajes = {cid: d for cid, d in chats.items() if d.get("mensajes")}
+    total_turnos = sum(len(d.get("mensajes") or []) for d in chats_con_mensajes.values())
+    consensos_3_3 = int(tel.get("consenso_3_3") or 0)
+    consultas_tel = max(int(tel.get("consultas") or 0), total_turnos)
+    tasa_3_3 = f"{round((consensos_3_3 / int(tel['consultas'])) * 100)}%" if int(tel.get("consultas") or 0) > 0 else "—"
+
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("Chats guardados", len(chats_con_mensajes))
+    k2.metric("Consultas", consultas_tel)
+    k3.metric("Nodos 3/3 OK", tasa_3_3)
+    k4.metric("Fuentes web", int(tel.get("fuentes_web_total") or 0))
+
+    st.subheader("Información de la cuenta")
+    col_a, col_b = st.columns(2)
+    with col_a:
+        st.caption(f"**Usuario:** `{usuario}`")
+        st.caption(f"**Rol:** `{'Administrador' if es_admin else 'Operador'}`")
+        st.caption(f"**Tema actual:** `{st.session_state.tema.capitalize()}`")
+    with col_b:
+        st.caption(f"**Último inicio de sesión:** {tel.get('ultimo_login') or '—'}")
+        st.caption(f"**Última actividad:** {tel.get('ultima_actividad') or '—'}")
+        st.caption(f"**Duración de sesión:** {int(st.secrets.get('SESSION_DAYS', DIAS_SESION_DEFAULT))} días")
+
+    st.divider()
+    st.subheader("Exportación y mantenimiento")
+    col_e1, col_e2 = st.columns(2)
+    with col_e1:
+        respaldo_json = json.dumps(chats_con_mensajes, ensure_ascii=False, indent=2)
+        st.download_button(
+            "Descargar todo mi historial (.json)",
+            respaldo_json,
+            f"MAGI_historial_{usuario}_{fecha_iso_actual()}.json",
+            "application/json",
+            use_container_width=True,
+            disabled=not bool(chats_con_mensajes),
+        )
+    with col_e2:
+        if st.button("Restablecer caché y cooldowns", use_container_width=True):
+            st.session_state.casper_or_cooldown_hasta = 0.0
+            st.session_state.casper_or_modelos_cooldown = {}
+            st.session_state.casper_offset = 0
+            st.session_state.pop("metricas_nodos", None)
+            st.session_state.pop("modelos_balthasar", None)
+            st.session_state.pop("modelos_casper", None)
+            st.toast("Caché y cooldowns restablecidos", icon="✅")
+
+    st.divider()
+    st.subheader("Zona de peligro")
+    st.caption(
+        "Borrar el historial completo elimina de forma permanente todas tus conversaciones "
+        "sincronizadas en GitHub y deja una terminal limpia."
+    )
+    confirmar = st.checkbox(
+        f"Entiendo que esto borrará {len(chats_con_mensajes)} conversación(es) de forma irreversible.",
+        key="chk_borrar_todo",
+        disabled=not bool(chats_con_mensajes),
+    )
+    if st.button(
+        "Borrar historial completo",
+        type="primary",
+        disabled=not (confirmar and bool(chats_con_mensajes)),
+        use_container_width=True,
+    ):
+        with st.spinner("Vaciando historial en GitHub..."):
+            nuevos_chats, nuevo_id, err = vaciar_historial_github(usuario)
+        if err:
+            st.error(f"No se pudo borrar el historial: {err}")
+        else:
+            st.session_state.chats = nuevos_chats
+            st.session_state.chat_actual = nuevo_id
+            st.session_state.vista_actual = "chat"
+            st.session_state.pop("chk_borrar_todo", None)
+            _borrar_param("vista")
+            registrar_evento_uso(usuario, {"tipo": "chat_eliminado"})
+            st.toast("Historial completo eliminado", icon="🗑️")
+            st.rerun()
 
 # --- Panel Admin ---
 def mostrar_panel_admin(usuarios_validos, admins):
@@ -648,7 +774,13 @@ if not st.session_state.usuario_actual:
         if u_ok:
             st.session_state.usuario_actual = u_ok
             st.session_state.es_admin = u_ok in admins
-            st.session_state.vista_actual = "admin" if (_obtener_param("vista") == "admin" and u_ok in admins) else "chat"
+            vista_url = _obtener_param("vista")
+            if vista_url == "admin" and u_ok in admins:
+                st.session_state.vista_actual = "admin"
+            elif vista_url == "perfil":
+                st.session_state.vista_actual = "perfil"
+            else:
+                st.session_state.vista_actual = "chat"
             inicializar_chats_usuario(u_ok)
         else:
             _borrar_param("sesion")
@@ -696,16 +828,23 @@ st.session_state.setdefault("casper_or_modelos_cooldown", {})
 with st.sidebar:
     tema_magi.render_sidebar_brand(usuario, es_admin)
     if es_admin:
-        v1, v2 = st.columns(2)
-        if v1.button("Chat", use_container_width=True, type="primary" if st.session_state.vista_actual == "chat" else "secondary"):
-            st.session_state.vista_actual = "chat"
-            _borrar_param("vista")
-            st.rerun()
-        if v2.button("Admin", use_container_width=True, type="primary" if st.session_state.vista_actual == "admin" else "secondary"):
-            st.session_state.vista_actual = "admin"
-            st.session_state.pop("admin_cache", None)
-            _guardar_param("vista", "admin")
-            st.rerun()
+        v1, v2, v3 = st.columns(3, gap="small")
+    else:
+        v1, v2 = st.columns(2, gap="small")
+        v3 = None
+    if v1.button("Chat", use_container_width=True, type="primary" if st.session_state.vista_actual == "chat" else "secondary"):
+        st.session_state.vista_actual = "chat"
+        _borrar_param("vista")
+        st.rerun()
+    if v2.button("Perfil", use_container_width=True, type="primary" if st.session_state.vista_actual == "perfil" else "secondary"):
+        st.session_state.vista_actual = "perfil"
+        _guardar_param("vista", "perfil")
+        st.rerun()
+    if v3 and v3.button("Admin", use_container_width=True, type="primary" if st.session_state.vista_actual == "admin" else "secondary"):
+        st.session_state.vista_actual = "admin"
+        st.session_state.pop("admin_cache", None)
+        _guardar_param("vista", "admin")
+        st.rerun()
     s1, s2 = st.columns(2)
     if s1.button("Sync", use_container_width=True):
         inicializar_chats_usuario(usuario)
@@ -726,6 +865,7 @@ with st.sidebar:
         st.session_state.chats[nid] = {"titulo": "Nueva conversación", "fecha": hora_actual(), "actualizado_ts": time.time(), "mensajes": []}
         st.session_state.chat_actual = nid
         st.session_state.vista_actual = "chat"
+        _borrar_param("vista")
         st.rerun()
     st.divider()
     modo_profundidad = st.radio("Modo de respuesta:", ["Conciso", "Detallado"], index=0, horizontal=True)
@@ -776,6 +916,7 @@ with st.sidebar:
         if c_ch.button(dat["titulo"], key=f"sel_{cid}", use_container_width=True, type="primary" if es_sel else "secondary"):
             st.session_state.chat_actual = cid
             st.session_state.vista_actual = "chat"
+            _borrar_param("vista")
             st.rerun()
         if len(st.session_state.chats) > 1 and c_dl.button(":material/delete:", key=f"del_{cid}", use_container_width=True):
             del st.session_state.chats[cid]
@@ -787,6 +928,10 @@ with st.sidebar:
 
 if st.session_state.vista_actual == "admin" and es_admin:
     mostrar_panel_admin(usuarios_validos, admins)
+    st.stop()
+
+if st.session_state.vista_actual == "perfil":
+    mostrar_panel_perfil(usuario, es_admin, st.session_state.chats)
     st.stop()
 
 # --- Selección curada de modelos ---
@@ -946,7 +1091,7 @@ def consultar_casper(gk, ork, hist, q, mods_or, fb_groq, modo, offset=0, or_cool
                 "error_resumen": "",
                 "detalle_intentos": det + [f"{mod + suf}:OK"],
                 "or_fallo": False,
-                "modelo_or_fallido": None,
+                "modelos_cooldown": cd_map,
             }
         except Exception as e:
             err_c = _err(e)
