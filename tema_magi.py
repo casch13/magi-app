@@ -41,7 +41,7 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
     st.markdown(
         f"""
         <style>
-        @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600;700&family=JetBrains+Mono:wght@500;700;800&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600;700&family=JetBrains Mono:wght@500;700;800&display=swap');
 
         :root {{
             --magi-bg: {bg_base};
@@ -55,6 +55,48 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             --magi-ok: {accent_ok};
             --magi-err: {accent_err};
             --magi-font: {font_mono};
+        }}
+
+        @keyframes magiVoltBeat {{
+            0% {{
+                opacity: 0.35;
+                stroke-width: 5.0;
+                filter: drop-shadow(0 0 0px rgba(255, 209, 128, 0));
+            }}
+            45% {{
+                opacity: 1;
+                stroke-width: 8.6;
+                filter: drop-shadow(0 0 7px rgba(255, 209, 128, 0.9));
+            }}
+            70% {{
+                opacity: 0.65;
+                stroke-width: 6.2;
+                filter: drop-shadow(0 0 3px rgba(255, 179, 71, 0.55));
+            }}
+            100% {{
+                opacity: 0.35;
+                stroke-width: 5.0;
+                filter: drop-shadow(0 0 0px rgba(255, 209, 128, 0));
+            }}
+        }}
+
+        @keyframes magiCoreOsc {{
+            0%, 100% {{
+                transform: translateX(0px);
+                opacity: 0.7;
+            }}
+            50% {{
+                transform: translateX(14px);
+                opacity: 1;
+            }}
+        }}
+
+        .magi-volt-bus {{
+            animation: magiVoltBeat 1.15s ease-in-out infinite;
+        }}
+
+        .magi-volt-core {{
+            animation: magiCoreOsc 1.15s ease-in-out infinite;
         }}
 
         [data-testid="stToolbar"],
@@ -429,6 +471,13 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
     enlace_der = "M 376 244 L 436 268"
     enlace_centro = "M 244 334 L 436 334"
 
+    latido_inferior = ""
+    if c_busy or m_busy:
+        latido_inferior = (
+            f'<path d="{enlace_centro}" stroke="#ffd180" stroke-linecap="square" fill="none" class="magi-volt-bus"/>'
+            '<rect x="316" y="329" width="34" height="10" rx="1" fill="#ffe4a8" class="magi-volt-core"/>'
+        )
+
     rails_svg = (
         f'<line x1="28" y1="42" x2="212" y2="42" stroke="{rail_cyan}" stroke-width="2.2"/>'
         f'<line x1="28" y1="50" x2="212" y2="50" stroke="{rail_cyan}" stroke-width="2.2"/>'
@@ -443,7 +492,7 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
         f'<path d="{enlace_centro}" stroke="{cobre}" stroke-width="11" stroke-linecap="square" fill="none"/>'
         f'{_pulso_linea(enlace_izq, b_busy or c_busy, 0.0)}'
         f'{_pulso_linea(enlace_der, b_busy or m_busy, 0.2)}'
-        f'{_pulso_linea(enlace_centro, c_busy or m_busy, 0.4)}'
+        f'{latido_inferior}'
     )
 
     meta_izq_svg = (
