@@ -3,6 +3,8 @@ import csv
 import hashlib
 import hmac
 import html
+import ipaddress
+import socket
 import io
 import json
 import random
@@ -14,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError as
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlparse, urljoin
 import httpx
 import streamlit as st
 import streamlit.components.v1 as components
@@ -202,13 +204,13 @@ def registrar_metrica(nom, ok, t):
     m["suma_tiempo"] += float(t)
 
 def _ejecutar_con_timeout_real(fn, timeout_s):
-    ex = ThreadPoolExecutor(max_workers=1)
-    try:
-        return ex.submit(fn).result(timeout=timeout_s)
-    except FuturesTimeout:
-        raise TimeoutError(f"Tiempo límite real de {int(timeout_s)}s excedido")
-    finally:
-        ex.shutdown(wait=False, cancel_futures=True)
+    """Ejecuta directamente; el cliente HTTP del proveedor aplica el timeout real.
+
+    Un Future con shutdown(wait=False) no cancela una petición HTTP ya iniciada y
+    podía dejar hilos consumiendo recursos después de informar un timeout.
+    """
+    return fn()
+
 
 def _limpiar_cooldowns_expirados(cd_map, ahora):
     return {k: float(v) for k, v in (cd_map or {}).items() if float(v or 0.0) > ahora}
@@ -381,26 +383,56 @@ def _buscar_news(q, n):
         })
     return out, None
 
+def _url_publica_segura(url):
+    """Rechaza destinos locales/privados y puertos no web antes de hacer fetch."""
+    try:
+        p = urlparse(str(url or "").strip())
+        if p.scheme.lower() not in ("http", "https") or not p.hostname:
+            return False
+        if p.username or p.password:
+            return False
+        puerto = p.port or (443 if p.scheme.lower() == "https" else 80)
+        if puerto not in (80, 443):
+            return False
+        host = p.hostname.rstrip(".").lower()
+        if host in ("localhost", "localhost.localdomain") or host.endswith((".localhost", ".local", ".internal")):
+            return False
+        try:
+            ips = [ipaddress.ip_address(host)]
+        except ValueError:
+            ips = [ipaddress.ip_address(x[4][0]) for x in socket.getaddrinfo(host, puerto, type=socket.SOCK_STREAM)]
+        return bool(ips) and all(ip.is_global for ip in ips)
+    except Exception:
+        return False
+
 def _extraer_texto_url(url):
     u = str(url or "").strip()
-    if not u.startswith(("http://", "https://")):
-        return ""
-    low = u.lower()
-    if "news.google.com" in low or low.endswith((".pdf", ".zip", ".png", ".jpg", ".jpeg", ".webp")):
+    if "news.google.com" in u.lower() or u.lower().split("?", 1)[0].endswith((".pdf", ".zip", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg")):
         return ""
     try:
-        r = httpx.get(
-            u,
+        # Redirecciones manuales: validar cada salto, no confiar en follow_redirects.
+        with httpx.Client(
             headers={"User-Agent": UA_NAVEGADOR, "Accept": "text/html,application/xhtml+xml"},
-            timeout=TIMEOUT_EXTRACTO_WEB,
-            follow_redirects=True,
-        )
-        ctype = (r.headers.get("content-type") or "").lower()
-        if r.status_code != 200 or ("text/html" not in ctype and "xhtml" not in ctype):
-            return ""
-        raw = re.sub(r"(?is)<(script|style|nav|footer|header|noscript|aside)[^>]*>.*?</\1>", " ", r.text[:250_000])
-        txt = _limpiar_texto_web(raw, MAX_LEN_EXTRACTO)
-        return txt if len(txt) >= 120 else ""
+            timeout=httpx.Timeout(TIMEOUT_EXTRACTO_WEB, connect=min(2.0, TIMEOUT_EXTRACTO_WEB)),
+            follow_redirects=False,
+        ) as client:
+            for _ in range(5):
+                if not _url_publica_segura(u):
+                    return ""
+                r = client.get(u)
+                if r.status_code in (301, 302, 303, 307, 308):
+                    destino = r.headers.get("location")
+                    if not destino:
+                        return ""
+                    u = urljoin(str(r.url), destino)
+                    continue
+                ctype = (r.headers.get("content-type") or "").lower()
+                if r.status_code != 200 or ("text/html" not in ctype and "xhtml" not in ctype):
+                    return ""
+                raw = re.sub(r"(?is)<(script|style|nav|footer|header|noscript|aside)[^>]*>.*?</\1>", " ", r.text[:250_000])
+                txt = _limpiar_texto_web(raw, MAX_LEN_EXTRACTO)
+                return txt if len(txt) >= 120 else ""
+        return ""
     except Exception:
         return ""
 
@@ -610,7 +642,10 @@ def registrar_evento_uso(usuario, ev):
     url = f"https://api.github.com/repos/{REPO_HISTORIAL}/contents/{ARCHIVO_USO}"
     for _ in range(3):
         try:
-            cur, sha, _ = _leer_json_gh(ARCHIVO_USO)
+            cur, sha, err_lectura = _leer_json_gh(ARCHIVO_USO)
+            if err_lectura:
+                # Fallo de lectura no equivale a archivo inexistente: evita pisar métricas.
+                return
             rec = cur.setdefault("usuarios", {}).setdefault(usuario, {
                 "total_logins": 0, "ultimo_login": "", "ultima_actividad": "", "ultima_actividad_ts": 0,
                 "consultas": 0, "consenso_3_3": 0, "consenso_4_4": 0, "consultas_web": 0, "fuentes_web_total": 0,
@@ -699,7 +734,8 @@ def mostrar_panel_perfil(usuario, es_admin, chats):
     tel = (uso_raw.get("usuarios") or {}).get(usuario) or {}
     chats_con_mensajes = {cid: d for cid, d in chats.items() if d.get("mensajes")}
     total_turnos = sum(len(d.get("mensajes") or []) for d in chats_con_mensajes.values())
-    consensos_4_4 = int(tel.get("consenso_4_4") or tel.get("consenso_3_3") or 0)
+    # Métrica histórica de disponibilidad operativa (no mide acuerdo semántico).
+    consensos_4_4 = int(tel.get("consenso_4_4") or 0)
     consultas_tel = max(int(tel.get("consultas") or 0), total_turnos)
 
     st.session_state.setdefault("metricas_reset_ts", 0.0)
@@ -738,7 +774,7 @@ def mostrar_panel_perfil(usuario, es_admin, chats):
     k1, k2, k3, k4 = st.columns(4)
     k1.metric("Chats guardados", len(chats_con_mensajes))
     k2.metric("Consultas", consultas_perfil)
-    k3.metric("Nodos 4/4 OK", tasa_4_4)
+    k3.metric("Flujo 4/4 operativo", tasa_4_4)
     k4.metric("Fuentes web", fuentes_perfil)
 
     st.subheader("Información de la cuenta")
@@ -755,8 +791,8 @@ def mostrar_panel_perfil(usuario, es_admin, chats):
     st.divider()
     st.subheader("Motores de IA y respaldos")
     st.caption(
-        "Cadena configurada por nodo en cada consulta (si un proveedor devuelve 429, "
-        "503 o timeout, se activa el respaldo automáticamente)."
+        "Cadena configurada por nodo en cada consulta. Los indicadores 3/3 y 4/4 reflejan "
+        "disponibilidad operativa de los motores, no consenso semántico entre sus conclusiones."
     )
 
     ahora_p = time.time()
@@ -1137,7 +1173,7 @@ def _cargar_modelos_balthasar(gk):
         for d in disp:
             if d not in elegidos:
                 elegidos.append(d)
-        return elegidos[:2] if elegidos else prioridad
+        return elegidos[:2] if elegidos else ["openai/gpt-oss-20b"]
     except Exception:
         return prioridad
 
@@ -1224,9 +1260,12 @@ def consultar_melchior(gk, hist, q, modo):
 
 def consultar_balthasar(gk, ork, hist, q, mods, modo):
     t0, mt, det = time.time(), _max_tok(modo), []
+    mods = [str(m) for m in (mods or []) if str(m).strip()]
+    if not mods:
+        mods = ["openai/gpt-oss-20b"]
     for i in range(2):
         mod = mods[i] if i < len(mods) else mods[0]
-        usar_or = (i == 1 and any(x in " ".join(det).lower() for x in ("429", "503", "timeout", "tiempo")))
+        usar_or = bool(ork) and (i == 1 and any(x in " ".join(det).lower() for x in ("429", "503", "timeout", "tiempo", "connection")))
         url, key, suf = ("https://openrouter.ai/api/v1", ork, " (OR)") if usar_or else ("https://api.groq.com/openai/v1", gk, "")
         mod_real = "openrouter/free" if usar_or else mod
         try:
@@ -1234,7 +1273,7 @@ def consultar_balthasar(gk, ork, hist, q, mods, modo):
             return {"texto": txt, "ok": True, "tiempo": round(time.time() - t0, 1), "modelo": mod_real + suf, "error_resumen": "", "detalle_intentos": det + [f"{mod_real + suf}:OK"]}
         except Exception as e:
             det.append(f"{mod_real}:{_err(e)}")
-    return {"texto": f"[ERROR BALTHASAR] {' | '.join(det)}", "ok": False, "tiempo": round(time.time() - t0, 1), "modelo": mods[0], "error_resumen": det[-1], "detalle_intentos": det}
+    return {"texto": f"[ERROR BALTHASAR] {' | '.join(det)}", "ok": False, "tiempo": round(time.time() - t0, 1), "modelo": mods[0], "error_resumen": det[-1] if det else "Sin intentos", "detalle_intentos": det}
 
 def consultar_casper(gk, ork, hist, q, mods_or, fb_groq, modo, offset=0, or_cooldown_hasta=0.0, modelos_cooldown=None):
     t0, mt, det = time.time(), _max_tok(modo), []
@@ -1391,7 +1430,10 @@ def arbitrar_naoko(q, rm, rb, rc, modo, hist=None, datos_web=None, groq_key=None
 
     if gemini_key:
         try:
-            client = genai.Client(api_key=gemini_key)
+            client = genai.Client(
+                api_key=gemini_key,
+                http_options=types.HttpOptions(timeout=20000),
+            )
             for modelo_n in MODELOS_NAOKO:
                 try:
                     res = client.models.generate_content(
