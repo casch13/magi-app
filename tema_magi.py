@@ -31,8 +31,9 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
     accent_amber = "#c96a00" if claro else "#ff9d00"
     accent_cyan = "#0f766e" if claro else "#00f0d8"
     accent_crimson = "#dc2626" if claro else "#ff3b5c"
-    btn_bg = "#dbe3ec" if claro else "#141b26"
-    btn_fg = "#0f172a" if claro else "#e6edf7"
+    btn_bg = "#dbe3ec" if claro else "#182130"
+    btn_fg = "#0f172a" if claro else "#f1f5f9"
+    btn_border = "rgba(15, 23, 42, 0.22)" if claro else "rgba(255, 157, 0, 0.36)"
     input_bg = "#ffffff" if claro else "#0e131d"
     topbar_grad = (
         "linear-gradient(90deg, rgba(201,106,0,0.14), rgba(15,118,110,0.08))"
@@ -135,18 +136,49 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             border-color: var(--magi-border) !important;
         }}
 
+        [data-testid="stForm"] {{
+            background-color: var(--magi-panel) !important;
+            border: 1px solid var(--magi-border) !important;
+            border-radius: 6px !important;
+            padding: 18px 20px !important;
+        }}
+
+        [data-testid="stForm"] label,
+        [data-testid="stForm"] [data-testid="stWidgetLabel"] p {{
+            color: var(--magi-text) !important;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+            letter-spacing: 0.08em !important;
+        }}
+
+        [data-baseweb="input"],
+        [data-baseweb="base-input"],
         .stTextInput input,
         .stTextInput input::placeholder {{
+            background-color: {input_bg} !important;
             color: var(--magi-text) !important;
+            border-color: {btn_border} !important;
         }}
 
-        .stButton > button {{
+        /* Botones normales y de descarga (Exportar, Buscar, Limpiar, etc.) */
+        .stButton > button,
+        .stDownloadButton > button,
+        [data-testid="stBaseButton-secondary"],
+        [data-testid="stBaseButton-headerNoPadding"] {{
             background-color: {btn_bg} !important;
             color: {btn_fg} !important;
-            border: 1px solid var(--magi-border) !important;
+            border: 1px solid {btn_border} !important;
+            opacity: 1 !important;
         }}
 
-        .stButton > button[kind="primary"] {{
+        .stButton > button:hover,
+        .stDownloadButton > button:hover {{
+            border-color: var(--magi-amber) !important;
+            color: var(--magi-amber) !important;
+        }}
+
+        .stButton > button[kind="primary"],
+        .stDownloadButton > button[kind="primary"],
+        [data-testid="stBaseButton-primary"] {{
             background-color: var(--magi-amber) !important;
             color: #0b0f17 !important;
             border-color: var(--magi-amber) !important;
@@ -156,9 +188,15 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
         .magi-triada-strip {{
             background: var(--magi-panel-alt);
             border: 1px solid var(--magi-border);
-            border-left: 3px solid var(--magi-amber);
-            padding: 8px 12px;
-            margin: 4px 0 10px;
+            border-left: 4px solid var(--magi-amber);
+            padding: 14px 16px;
+            margin: 6px 0 14px;
+        }}
+
+        .magi-triada-strip svg {{
+            width: 100% !important;
+            max-width: 620px !important;
+            height: auto !important;
         }}
 
         .magi-topbar {{
@@ -294,10 +332,25 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
     )
 
 
+def _hex_points(cx: float, cy: float, r: float) -> str:
+    return " ".join(
+        f"{cx + r * math.cos(math.radians(60 * i - 30)):.1f},{cy + r * math.sin(math.radians(60 * i - 30)):.1f}"
+        for i in range(6)
+    )
+
+
 def render_login_banner() -> None:
+    logo_estados = {
+        "BALTHASAR": "NODO 01",
+        "CASPER": "NODO 02",
+        "MELCHIOR": "NODO 03",
+    }
+    logo_svg = render_triada_svg(logo_estados, compacta=True, animada=True, modo_logo=True)
     st.markdown(
-        '<div class="magi-login-banner"><div class="magi-login-title">MAGI // SYSTEM 01</div>'
-        '<div class="magi-login-sub">Deliberación multi-nodo (MELCHIOR · BALTHASAR · CASPER) con arbitraje ciego NAOKO.</div></div>',
+        '<div class="magi-login-banner">'
+        '<div class="magi-login-title">MAGI // SYSTEM 01</div>'
+        '<div class="magi-login-sub" style="margin-bottom:8px;">Deliberación multi-nodo con arbitraje ciego NAOKO.</div>'
+        f'{logo_svg}</div>',
         unsafe_allow_html=True,
     )
 
@@ -334,14 +387,7 @@ def render_empty_chat() -> None:
     )
 
 
-def _hex_points(cx: float, cy: float, r: float) -> str:
-    return " ".join(
-        f"{cx + r * math.cos(math.radians(60 * i - 30)):.1f},{cy + r * math.sin(math.radians(60 * i - 30)):.1f}"
-        for i in range(6)
-    )
-
-
-def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = False) -> str:
+def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = False, modo_logo: bool = False) -> str:
     est = estados or {}
     claro = _es_claro(st.session_state.get("tema", "oscuro"))
 
@@ -355,11 +401,14 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
         "busy": ("#c96a00" if claro else "#ff9d00", "rgba(201,106,0,0.15)" if claro else "rgba(255,157,0,0.14)"),
     }
 
-    cx, cy = 240.0, 146.0
-    nodos = [
-        ("BALTHASAR", 240.0, 56.0, est.get("BALTHASAR", "⏳")),
-        ("CASPER", 118.0, 196.0, est.get("CASPER", "⏳")),
-        ("MELCHIOR", 362.0, 196.0, est.get("MELCHIOR", "⏳")),
+    # Geometría equilátera exacta (radio orbital R = 104 desde el centro 240, 162)
+    cx, cy = 240.0, 162.0
+    radio_orbita = 104.0
+    radio_hex = 44.0 if modo_logo else 48.0
+    definiciones_nodos = [
+        ("BALTHASAR", -90.0, est.get("BALTHASAR", "⏳")),
+        ("MELCHIOR", 30.0, est.get("MELCHIOR", "⏳")),
+        ("CASPER", 150.0, est.get("CASPER", "⏳")),
     ]
 
     partes_lineas = []
@@ -367,8 +416,12 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
     partes_hex = []
     activos = 0
 
-    for idx, (nombre, x, y, val) in enumerate(nodos):
-        kind = _clasificar_estado(val)
+    for idx, (nombre, ang_deg, val) in enumerate(definiciones_nodos):
+        ang_rad = math.radians(ang_deg)
+        x = cx + radio_orbita * math.cos(ang_rad)
+        y = cy + radio_orbita * math.sin(ang_rad)
+
+        kind = "busy" if modo_logo else _clasificar_estado(val)
         stroke, fill = paleta[kind]
         val_limpio = html.escape(re.sub(r"\s+", " ", str(val)).strip())
         es_busy = bool(animada and kind == "busy")
@@ -378,19 +431,19 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
         dx, dy = x - cx, y - cy
         dist = math.hypot(dx, dy) or 1.0
         x0, y0 = cx + (dx / dist) * 18.0, cy + (dy / dist) * 18.0
-        x1, y1 = x - (dx / dist) * 54.0, y - (dy / dist) * 54.0
+        x1, y1 = x - (dx / dist) * (radio_hex + 4.0), y - (dy / dist) * (radio_hex + 4.0)
         ruta = f"M {x0:.1f} {y0:.1f} L {x1:.1f} {y1:.1f}"
 
         dash = ' stroke-dasharray="6 7"' if es_busy else ""
         anim_dash = '<animate attributeName="stroke-dashoffset" from="0" to="-26" dur="0.75s" repeatCount="indefinite"/>' if es_busy else ""
         partes_lineas.append(
-            f'<path d="{ruta}" stroke="{stroke}" stroke-opacity="{"0.72" if es_busy else "0.42"}" '
-            f'stroke-width="{"2.2" if es_busy else "1.5"}"{dash} fill="none">{anim_dash}</path>'
+            f'<path d="{ruta}" stroke="{stroke}" stroke-opacity="{"0.72" if es_busy else "0.45"}" '
+            f'stroke-width="{"2.2" if es_busy else "1.6"}"{dash} fill="none">{anim_dash}</path>'
         )
 
         if es_busy:
             for offset_i in (0, 1):
-                dur = 1.05 + idx * 0.12
+                dur = 1.08 + idx * 0.10
                 begin = -(dur * 0.5 * offset_i) + idx * 0.18
                 partes_pulsos.append(
                     f'<g filter="url(#evaGlow)">'
@@ -403,41 +456,43 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
 
         partes_hex.append(
             f'<g>'
-            f'<polygon points="{_hex_points(x, y, 50)}" fill="{fill}" stroke="{stroke}" stroke-width="2.4"/>'
-            f'<polygon points="{_hex_points(x, y, 44)}" fill="none" stroke="{stroke}" stroke-opacity="0.38" stroke-width="1"/>'
-            f'<text x="{x}" y="{y - 16}" text-anchor="middle" fill="{sub_nodo}" font-size="7.6" letter-spacing="1.4" font-family="monospace">MAGI // NODO</text>'
-            f'<text x="{x}" y="{y + 2}" text-anchor="middle" fill="{texto_nodo}" font-size="11" font-weight="800" letter-spacing="1.1" font-family="monospace">{nombre}</text>'
-            f'<line x1="{x - 24}" y1="{y + 10}" x2="{x + 24}" y2="{y + 10}" stroke="{stroke}" stroke-opacity="0.45" stroke-width="1"/>'
-            f'<text x="{x}" y="{y + 24}" text-anchor="middle" fill="{stroke}" font-size="9.2" font-weight="700" font-family="monospace">{val_limpio}</text>'
+            f'<polygon points="{_hex_points(x, y, radio_hex)}" fill="{fill}" stroke="{stroke}" stroke-width="2.4"/>'
+            f'<polygon points="{_hex_points(x, y, radio_hex - 6)}" fill="none" stroke="{stroke}" stroke-opacity="0.38" stroke-width="1"/>'
+            f'<text x="{x:.1f}" y="{y - 15:.1f}" text-anchor="middle" fill="{sub_nodo}" font-size="7.4" letter-spacing="1.3" font-family="monospace">MAGI // NODO</text>'
+            f'<text x="{x:.1f}" y="{y + 2:.1f}" text-anchor="middle" fill="{texto_nodo}" font-size="10.4" font-weight="800" letter-spacing="1.0" font-family="monospace">{nombre}</text>'
+            f'<line x1="{x - 23:.1f}" y1="{y + 10:.1f}" x2="{x + 23:.1f}" y2="{y + 10:.1f}" stroke="{stroke}" stroke-opacity="0.45" stroke-width="1"/>'
+            f'<text x="{x:.1f}" y="{y + 23:.1f}" text-anchor="middle" fill="{stroke}" font-size="8.8" font-weight="700" font-family="monospace">{val_limpio}</text>'
             f'</g>'
         )
 
     naoko_val = str(est.get("NAOKO", "")).lower()
     auditando = "auditando" in naoko_val
-    pie_txt = (
-        "AUDITORÍA CENTRAL → NAOKO ACTIVA"
-        if auditando
-        else (f"BUS ACTIVO → {activos} NODO(S) DELIBERANDO" if activos > 0 else "AUDITORÍA CENTRAL → NAOKO")
-    )
+    if modo_logo:
+        pie_txt = "MAGI TRIAD // SYNC"
+    elif auditando:
+        pie_txt = "AUDITORÍA CENTRAL → NAOKO ACTIVA"
+    elif activos > 0:
+        pie_txt = f"BUS ACTIVO → {activos} NODO(S) DELIBERANDO"
+    else:
+        pie_txt = "AUDITORÍA CENTRAL → NAOKO"
+
     core_color = "#ff6a00" if activos > 0 else ("#0f766e" if claro else "#00f0d8")
-    alto = 228 if compacta else 274
+    alto = 278 if (compacta or modo_logo) else 318
     core_anim = '<animate attributeName="r" values="11;19;11" dur="1.4s" repeatCount="indefinite"/>' if (activos > 0 or auditando) else ""
 
     return (
-        '<div style="display:flex;justify-content:center;margin:2px 0 4px;">'
-        f'<svg viewBox="0 0 480 282" width="480" height="{alto}" style="max-width:100%;height:auto;overflow:visible;">'
+        '<div style="display:flex;justify-content:center;width:100%;margin:2px 0 4px;">'
+        f'<svg viewBox="0 0 480 318" width="560" height="{alto}" style="width:100%;max-width:560px;height:auto;overflow:visible;">'
         '<defs><filter id="evaGlow" x="-80%" y="-80%" width="260%" height="260%">'
         '<feGaussianBlur stdDeviation="3.4" result="blur"/><feMerge>'
         '<feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>'
-        '<path d="M 46 154 L 34 154 L 34 238 L 46 238" fill="none" stroke="#c96a00" stroke-opacity="0.5" stroke-width="1.3"/>'
-        '<path d="M 434 154 L 446 154 L 446 238 L 434 238" fill="none" stroke="#c96a00" stroke-opacity="0.5" stroke-width="1.3"/>'
-        '<line x1="166" y1="116" x2="184" y2="116" stroke="#c96a00" stroke-opacity="0.5" stroke-width="1.2"/>'
-        '<line x1="296" y1="116" x2="314" y2="116" stroke="#c96b00" stroke-opacity="0.5" stroke-width="1.2"/>'
+        '<path d="M 52 178 L 38 178 L 38 266 L 52 266" fill="none" stroke="#c96a00" stroke-opacity="0.5" stroke-width="1.3"/>'
+        '<path d="M 428 178 L 442 178 L 442 266 L 428 266" fill="none" stroke="#c96a00" stroke-opacity="0.5" stroke-width="1.3"/>'
         f'{"".join(partes_lineas)}'
-        f'<circle cx="{cx}" cy="{cy}" r="14" fill="none" stroke="{core_color}" stroke-opacity="0.38" stroke-width="1.2">{core_anim}</circle>'
-        f'<circle cx="{cx}" cy="{cy}" r="6" fill="{core_color}"/>'
+        f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="14" fill="none" stroke="{core_color}" stroke-opacity="0.38" stroke-width="1.2">{core_anim}</circle>'
+        f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="6" fill="{core_color}"/>'
         f'{"".join(partes_pulsos)}{"".join(partes_hex)}'
-        f'<text x="240" y="269" text-anchor="middle" fill="{label_pie}" font-size="9.5" letter-spacing="2.4" font-family="monospace">{html.escape(pie_txt)}</text>'
+        f'<text x="240" y="306" text-anchor="middle" fill="{label_pie}" font-size="9.5" letter-spacing="2.4" font-family="monospace">{html.escape(pie_txt)}</text>'
         '</svg></div>'
     )
 
@@ -455,8 +510,8 @@ def render_panel_nodos(estados: dict) -> str:
 
     hay_busy = any(_clasificar_estado(str(est.get(n, "⏳"))) == "busy" for n in ("MELCHIOR", "BALTHASAR", "CASPER") if n in est)
     auditando = "auditando" in str(est.get("NAOKO", "")).lower()
-    svg = render_triada_svg(est, compacta=True, animada=(hay_busy or auditando))
+    svg = render_triada_svg(est, compacta=False, animada=(hay_busy or auditando))
     return (
-        '<div class="magi-empty-box" style="padding:12px 14px;margin:4px 0 10px;">'
+        '<div class="magi-empty-box" style="padding:14px 16px;margin:4px 0 12px;">'
         f'{svg}<div class="magi-nodos-grid">{cards}</div></div>'
     )
