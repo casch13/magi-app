@@ -41,7 +41,7 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
     st.markdown(
         f"""
         <style>
-        @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600;700&family=JetBrains Mono:wght@500;700;800&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600;700&family=JetBrains+Mono:wght@500;700;800&display=swap');
 
         :root {{
             --magi-bg: {bg_base};
@@ -157,6 +157,11 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             color: var(--magi-text) !important;
         }}
 
+        [data-testid="stChatMessage"] > div {{
+            min-width: 0 !important;
+            flex: 1 1 auto !important;
+        }}
+
         [data-testid="stChatMessage"] [data-testid="stMarkdownContainer"],
         [data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] p,
         [data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] li,
@@ -165,6 +170,17 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
         [data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] h3,
         [data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] strong {{
             color: var(--magi-text) !important;
+        }}
+
+        [data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] {{
+            padding-right: 6px !important;
+            overflow-wrap: break-word !important;
+            word-break: normal !important;
+        }}
+
+        [data-testid="stChatMessage"] h3 .st-emotion-cache-10trblm,
+        [data-testid="stChatMessage"] h3 a {{
+            display: none !important;
         }}
 
         [data-testid="stChatMessage"] [data-testid="stCaptionContainer"],
@@ -371,6 +387,31 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             color: var(--magi-text);
             margin-top: 2px;
         }}
+
+        @media (max-width: 640px) {{
+            .main .block-container {{
+                padding-left: 12px !important;
+                padding-right: 12px !important;
+            }}
+
+            [data-testid="stChatMessage"] {{
+                padding: 12px 14px !important;
+                gap: 10px !important;
+            }}
+
+            [data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] {{
+                padding-left: 2px !important;
+                padding-right: 4px !important;
+            }}
+
+            .magi-triada-strip {{
+                padding: 8px 8px !important;
+            }}
+
+            .magi-topbar {{
+                padding: 10px 12px !important;
+            }}
+        }}
         </style>
         """,
         unsafe_allow_html=True,
@@ -453,7 +494,6 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
     c_busy = bool(animada and c_kind == "busy")
     m_busy = bool(animada and m_kind == "busy")
 
-    # Cada enlace se detiene solo si AMBAS cajas que une ya terminaron
     enlace_izq_activo = b_busy or c_busy
     enlace_der_activo = b_busy or m_busy
     enlace_centro_activo = c_busy or m_busy
