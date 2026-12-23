@@ -29,7 +29,7 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
     text_muted = "#334155" if claro else "#8ea2b8"
 
     accent_copper = "#b86527" if claro else "#c86d28"
-    accent_ok = "#0f766e" if claro else "#2dd4bf"
+    accent_ok = "#1f8a6b" if claro else "#2f9e7a"
     accent_err = "#be123c" if claro else "#fb7185"
 
     btn_bg = "#dde4ec" if claro else "#16202c"
@@ -230,7 +230,7 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
 
         .magi-pill-ok {{
             color: var(--magi-ok);
-            background: rgba(45, 212, 191, 0.10);
+            background: rgba(47, 158, 122, 0.12);
         }}
 
         .magi-pill-amber {{
@@ -382,25 +382,31 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
 
     cobre = "#b86527" if claro else "#c86d28"
     rail_cyan = "#0f766e" if claro else "#3e7b8a"
-    texto_bloque = "#0b1118" if claro else "#090d12"
+    texto_defecto = "#0b1118" if claro else "#090d12"
     marco_bg = "#f8fafc" if claro else "#050608"
 
     fill_por_estado = {
-        "ok": "#3b8ea5" if claro else "#4d88a8",
+        "ok": "#1f8a6b" if claro else "#2f9e7a",
         "err": "#c95b6c" if claro else "#a94a5a",
-        "busy": "#5c7f9e" if claro else "#4c6f91",
+        "busy": "#3b8ea5" if claro else "#4d88a8",
     }
 
-    poly_balthasar = "220,24 440,24 440,192 365,244 295,244 220,192"
-    poly_casper = "36,248 242,248 242,388 36,388"
-    poly_melchior = "418,248 624,248 624,388 418,388"
+    texto_por_estado = {
+        "ok": "#081410" if claro else "#07110d",
+        "err": "#19070a" if claro else "#140608",
+        "busy": texto_defecto,
+    }
+
+    poly_balthasar = "226,24 454,24 454,190 376,244 304,244 226,190"
+    poly_casper = "36,254 244,254 244,394 36,394"
+    poly_melchior = "436,254 644,254 644,394 436,394"
 
     def _pulso_linea(ruta: str, activo: bool, delay: float) -> str:
         if not activo:
             return ""
         return (
-            f'<path d="{ruta}" stroke="#ffd180" stroke-width="5.5" stroke-linecap="butt" '
-            f'fill="none" stroke-dasharray="28 84" filter="url(#magiPulseGlow)">'
+            f'<path d="{ruta}" stroke="#ffd180" stroke-width="5.2" stroke-linecap="butt" '
+            f'fill="none" stroke-dasharray="24 88" filter="url(#magiPulseGlow)">'
             f'<animate attributeName="stroke-dashoffset" from="0" to="-112" '
             f'dur="1.05s" begin="{delay:.2f}s" repeatCount="indefinite"/>'
             f'</path>'
@@ -416,30 +422,30 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
 
     auditando = "auditando" in str(est.get("NAOKO", "")).lower()
     badge_txt = "審議中" if (b_busy or c_busy or m_busy or auditando) else "完了"
-    alto = 290 if (compacta or modo_logo) else 340
+    alto = 296 if (compacta or modo_logo) else 348
 
-    # Líneas gruesas continuas que unen las 3 figuras geométricas
-    enlace_izq = "M 295 244 L 210 250"
-    enlace_der = "M 365 244 L 450 250"
-    enlace_base = "M 242 318 L 418 318"
+    # Rutas ancladas dentro de los bordes reales de los polígonos (sin escalones)
+    enlace_izq = "M 304 244 L 244 268"
+    enlace_der = "M 376 244 L 436 268"
+    enlace_centro = "M 244 334 L 436 334"
 
     rails_svg = (
-        f'<line x1="28" y1="42" x2="206" y2="42" stroke="{rail_cyan}" stroke-width="2.2"/>'
-        f'<line x1="28" y1="50" x2="206" y2="50" stroke="{rail_cyan}" stroke-width="2.2"/>'
-        f'<line x1="454" y1="42" x2="632" y2="42" stroke="{rail_cyan}" stroke-width="2.2"/>'
-        f'<line x1="454" y1="50" x2="632" y2="50" stroke="{rail_cyan}" stroke-width="2.2"/>'
-        f'<line x1="28" y1="138" x2="206" y2="138" stroke="{rail_cyan}" stroke-width="2.2"/>'
-        f'<line x1="28" y1="146" x2="206" y2="146" stroke="{rail_cyan}" stroke-width="2.2"/>'
-        f'<line x1="454" y1="138" x2="632" y2="138" stroke="{rail_cyan}" stroke-width="2.2"/>'
-        f'<line x1="454" y1="146" x2="632" y2="146" stroke="{rail_cyan}" stroke-width="2.2"/>'
-        # Conexiones gruesas entre los 3 bloques
-        f'<path d="{enlace_izq}" stroke="{cobre}" stroke-width="11" stroke-linejoin="round" fill="none"/>'
-        f'<path d="{enlace_der}" stroke="{cobre}" stroke-width="11" stroke-linejoin="round" fill="none"/>'
-        f'<path d="{enlace_base}" stroke="{cobre}" stroke-width="11" fill="none"/>'
-        # Pulsos sobre las líneas de los nodos activos
+        f'<line x1="28" y1="42" x2="212" y2="42" stroke="{rail_cyan}" stroke-width="2.2"/>'
+        f'<line x1="28" y1="50" x2="212" y2="50" stroke="{rail_cyan}" stroke-width="2.2"/>'
+        f'<line x1="468" y1="42" x2="652" y2="42" stroke="{rail_cyan}" stroke-width="2.2"/>'
+        f'<line x1="468" y1="50" x2="652" y2="50" stroke="{rail_cyan}" stroke-width="2.2"/>'
+        f'<line x1="28" y1="138" x2="212" y2="138" stroke="{rail_cyan}" stroke-width="2.2"/>'
+        f'<line x1="28" y1="146" x2="212" y2="146" stroke="{rail_cyan}" stroke-width="2.2"/>'
+        f'<line x1="468" y1="138" x2="652" y2="138" stroke="{rail_cyan}" stroke-width="2.2"/>'
+        f'<line x1="468" y1="146" x2="652" y2="146" stroke="{rail_cyan}" stroke-width="2.2"/>'
+        # Bus grueso continuo entre los 3 bloques
+        f'<path d="{enlace_izq}" stroke="{cobre}" stroke-width="11" stroke-linecap="round" fill="none"/>'
+        f'<path d="{enlace_der}" stroke="{cobre}" stroke-width="11" stroke-linecap="round" fill="none"/>'
+        f'<path d="{enlace_centro}" stroke="{cobre}" stroke-width="11" stroke-linecap="square" fill="none"/>'
+        # Pulsos sobre las líneas activas
         f'{_pulso_linea(enlace_izq, b_busy or c_busy, 0.0)}'
         f'{_pulso_linea(enlace_der, b_busy or m_busy, 0.25)}'
-        f'{_pulso_linea(enlace_base, c_busy or m_busy, 0.5)}'
+        f'{_pulso_linea(enlace_centro, c_busy or m_busy, 0.5)}'
     )
 
     meta_izq_svg = (
@@ -452,24 +458,24 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
     )
 
     meta_der_svg = (
-        f'<text x="462" y="96" fill="{cobre}" font-size="28" font-weight="800" letter-spacing="4" font-family="monospace">決議</text>'
-        f'<rect x="462" y="164" width="166" height="58" fill="none" stroke="{cobre}" stroke-width="2"/>'
-        f'<rect x="467" y="169" width="156" height="48" fill="none" stroke="{cobre}" stroke-width="1"/>'
-        f'<text x="545" y="202" text-anchor="middle" fill="{cobre}" font-size="25" font-weight="800" letter-spacing="3" font-family="monospace">{html.escape(badge_txt)}</text>'
+        f'<text x="474" y="96" fill="{cobre}" font-size="28" font-weight="800" letter-spacing="4" font-family="monospace">決議</text>'
+        f'<rect x="474" y="164" width="174" height="58" fill="none" stroke="{cobre}" stroke-width="2"/>'
+        f'<rect x="479" y="169" width="164" height="48" fill="none" stroke="{cobre}" stroke-width="1"/>'
+        f'<text x="561" y="202" text-anchor="middle" fill="{cobre}" font-size="25" font-weight="800" letter-spacing="3" font-family="monospace">{html.escape(badge_txt)}</text>'
     )
 
     bloques_svg = (
         f'<polygon points="{poly_balthasar}" fill="{fill_por_estado[b_kind]}" stroke="{cobre}" stroke-width="2.5"/>'
-        f'<text x="330" y="168" text-anchor="middle" fill="{texto_bloque}" font-size="27" font-weight="800" letter-spacing="1.2" font-family="monospace">BALTHASAR-2</text>'
+        f'<text x="340" y="168" text-anchor="middle" fill="{texto_por_estado[b_kind]}" font-size="25" font-weight="800" letter-spacing="1.1" font-family="monospace">BALTHASAR-2</text>'
         f'<polygon points="{poly_casper}" fill="{fill_por_estado[c_kind]}" stroke="{cobre}" stroke-width="2.5"/>'
-        f'<text x="139" y="325" text-anchor="middle" fill="{texto_bloque}" font-size="25" font-weight="800" letter-spacing="1.1" font-family="monospace">CASPER-3</text>'
+        f'<text x="140" y="316" text-anchor="middle" fill="{texto_por_estado[c_kind]}" font-size="24" font-weight="800" letter-spacing="1.0" font-family="monospace">CASPER-3</text>'
         f'<polygon points="{poly_melchior}" fill="{fill_por_estado[m_kind]}" stroke="{cobre}" stroke-width="2.5"/>'
-        f'<text x="521" y="325" text-anchor="middle" fill="{texto_bloque}" font-size="25" font-weight="800" letter-spacing="1.1" font-family="monospace">MELCHIOR-1</text>'
+        f'<text x="540" y="316" text-anchor="middle" fill="{texto_por_estado[m_kind]}" font-size="24" font-weight="800" letter-spacing="1.0" font-family="monospace">MELCHIOR-1</text>'
     )
 
     return (
         f'<div style="display:flex;justify-content:center;width:100%;background:{marco_bg};padding:6px 4px;">'
-        f'<svg viewBox="0 0 660 412" width="660" height="{alto}" style="width:100%;max-width:660px;height:auto;overflow:visible;">'
+        f'<svg viewBox="0 0 680 416" width="680" height="{alto}" style="width:100%;max-width:680px;height:auto;overflow:visible;">'
         '<defs><filter id="magiPulseGlow" x="-40%" y="-40%" width="180%" height="180%">'
         '<feGaussianBlur stdDeviation="3.2" result="b"/><feMerge>'
         '<feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>'
