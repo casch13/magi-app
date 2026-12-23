@@ -20,25 +20,25 @@ def _clasificar_estado(estado: str) -> str:
 def aplicar_tema_magi(tema: str = "oscuro") -> None:
     claro = _es_claro(tema)
 
-    bg_base = "#f4f6f9" if claro else "#07090d"
-    bg_grid = "rgba(15, 23, 42, 0.06)" if claro else "rgba(255, 157, 0, 0.055)"
-    sidebar_bg = "#e9eef5" if claro else "#0a0e15"
-    panel_bg = "#ffffff" if claro else "#0c1018"
-    panel_alt = "#f1f5f9" if claro else "#111722"
-    panel_border = "rgba(15, 23, 42, 0.18)" if claro else "rgba(255, 157, 0, 0.28)"
-    text_main = "#0f172a" if claro else "#e6edf7"
-    text_muted = "#334155" if claro else "#93a4bc"
-    accent_amber = "#c96a00" if claro else "#ff9d00"
-    accent_cyan = "#0f766e" if claro else "#00f0d8"
-    accent_crimson = "#dc2626" if claro else "#ff3b5c"
-    btn_bg = "#dbe3ec" if claro else "#182130"
+    bg_base = "#f4f6f9" if claro else "#06080c"
+    bg_grid = "rgba(15, 23, 42, 0.06)" if claro else "rgba(255, 153, 0, 0.06)"
+    sidebar_bg = "#e9eef5" if claro else "#090d14"
+    panel_bg = "#ffffff" if claro else "#0b0f17"
+    panel_alt = "#f1f5f9" if claro else "#101622"
+    panel_border = "rgba(15, 23, 42, 0.18)" if claro else "rgba(255, 153, 0, 0.32)"
+    text_main = "#0f172a" if claro else "#eef4ff"
+    text_muted = "#334155" if claro else "#8fa3be"
+    accent_amber = "#c96a00" if claro else "#ff9900"
+    accent_cyan = "#0f766e" if claro else "#00f5d4"
+    accent_crimson = "#dc2626" if claro else "#ff2a55"
+    btn_bg = "#dbe3ec" if claro else "#161f2e"
     btn_fg = "#0f172a" if claro else "#f1f5f9"
-    btn_border = "rgba(15, 23, 42, 0.22)" if claro else "rgba(255, 157, 0, 0.36)"
-    input_bg = "#ffffff" if claro else "#0e131d"
+    btn_border = "rgba(15, 23, 42, 0.22)" if claro else "rgba(255, 153, 0, 0.4)"
+    input_bg = "#ffffff" if claro else "#0d121c"
     topbar_grad = (
         "linear-gradient(90deg, rgba(201,106,0,0.14), rgba(15,118,110,0.08))"
         if claro
-        else "linear-gradient(90deg, rgba(255,157,0,0.16), rgba(255,60,0,0.07) 55%, rgba(0,240,216,0.06))"
+        else "linear-gradient(90deg, rgba(255,153,0,0.18), rgba(255,65,0,0.08) 55%, rgba(0,245,212,0.07))"
     )
 
     st.markdown(
@@ -390,22 +390,23 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
     est = estados or {}
     claro = _es_claro(st.session_state.get("tema", "oscuro"))
 
-    texto_nodo = "#0f172a" if claro else "#e6edf7"
-    label_pie = "#334155" if claro else "#9fb0c7"
+    texto_nodo = "#0f172a" if claro else "#f4f8ff"
+    label_pie = "#334155" if claro else "#9ab0c9"
+    grid_hex = "rgba(15,23,42,0.08)" if claro else "rgba(255,153,0,0.09)"
 
     paleta = {
-        "ok": ("#0f766e" if claro else "#00f0d8", "rgba(15,118,110,0.14)" if claro else "rgba(0,240,216,0.13)"),
-        "err": ("#dc2626" if claro else "#ff3b5c", "rgba(220,38,38,0.14)" if claro else "rgba(255,59,92,0.16)"),
-        "busy": ("#c96a00" if claro else "#ff9d00", "rgba(201,106,0,0.15)" if claro else "rgba(255,157,0,0.14)"),
+        "ok": ("#0f766e" if claro else "#00f5d4", "gradOk", "rgba(15,118,110,0.12)" if claro else "rgba(0,245,212,0.14)"),
+        "err": ("#dc2626" if claro else "#ff2a55", "gradErr", "rgba(220,38,38,0.12)" if claro else "rgba(255,42,85,0.16)"),
+        "busy": ("#c96a00" if claro else "#ff9900", "gradBusy", "rgba(201,106,0,0.12)" if claro else "rgba(255,153,0,0.16)"),
     }
 
     cx, cy = 240.0, 162.0
     radio_orbita = 86.0
     radio_hex = 52.0 if modo_logo else 58.0
     definiciones_nodos = [
-        ("BALTHASAR", -90.0, est.get("BALTHASAR", "⏳")),
-        ("MELCHIOR", 30.0, est.get("MELCHIOR", "⏳")),
-        ("CASPER", 150.0, est.get("CASPER", "⏳")),
+        ("BALTHASAR", "01", -90.0, est.get("BALTHASAR", "⏳")),
+        ("MELCHIOR", "03", 30.0, est.get("MELCHIOR", "⏳")),
+        ("CASPER", "02", 150.0, est.get("CASPER", "⏳")),
     ]
 
     partes_lineas = []
@@ -413,87 +414,117 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
     partes_hex = []
     activos = 0
 
-    for idx, (nombre, ang_deg, val) in enumerate(definiciones_nodos):
+    for idx, (nombre, cod_nodo, ang_deg, val) in enumerate(definiciones_nodos):
         ang_rad = math.radians(ang_deg)
         x = cx + radio_orbita * math.cos(ang_rad)
         y = cy + radio_orbita * math.sin(ang_rad)
 
         kind = "busy" if modo_logo else _clasificar_estado(val)
-        stroke, fill = paleta[kind]
+        stroke, grad_id, _ = paleta[kind]
         es_busy = bool(animada and kind == "busy")
         if es_busy:
             activos += 1
 
         dx, dy = x - cx, y - cy
         dist = math.hypot(dx, dy) or 1.0
-        x0, y0 = cx + (dx / dist) * 15.0, cy + (dy / dist) * 15.0
-        x1, y1 = x - (dx / dist) * (radio_hex + 3.0), y - (dy / dist) * (radio_hex + 3.0)
+        x0, y0 = cx + (dx / dist) * 20.0, cy + (dy / dist) * 20.0
+        x1, y1 = x - (dx / dist) * (radio_hex + 2.0), y - (dy / dist) * (radio_hex + 2.0)
         ruta = f"M {x0:.1f} {y0:.1f} L {x1:.1f} {y1:.1f}"
+        angulo_deg = math.degrees(math.atan2(dy, dx))
 
-        dash = ' stroke-dasharray="6 7"' if es_busy else ""
-        anim_dash = '<animate attributeName="stroke-dashoffset" from="0" to="-26" dur="0.75s" repeatCount="indefinite"/>' if es_busy else ""
+        # Canal base + línea de bus con muescas NERV
         partes_lineas.append(
-            f'<path d="{ruta}" stroke="{stroke}" stroke-opacity="{"0.72" if es_busy else "0.45"}" '
-            f'stroke-width="{"2.2" if es_busy else "1.6"}"{dash} fill="none">{anim_dash}</path>'
+            f'<path d="{ruta}" stroke="{stroke}" stroke-opacity="0.24" stroke-width="5.5" fill="none"/>'
+            f'<path d="{ruta}" stroke="{stroke}" stroke-opacity="{"0.85" if es_busy else "0.55"}" '
+            f'stroke-width="1.6" {"stroke-dasharray=\"7 6\"" if es_busy else ""} fill="none">'
+            + ('<animate attributeName="stroke-dashoffset" from="0" to="-26" dur="0.7s" repeatCount="indefinite"/>' if es_busy else "")
+            + "</path>"
         )
 
         if es_busy:
-            dur = 1.15 + idx * 0.14
-            begin = idx * 0.35
+            dur = 1.2 + idx * 0.14
+            begin = idx * 0.32
             partes_pulsos.append(
-                '<g>'
-                '<circle r="4.0" fill="#ffb830" stroke="#ff5a00" stroke-width="1.2">'
-                f'<animateMotion path="{ruta}" dur="{dur:.2f}s" begin="{begin:.2f}s" repeatCount="indefinite"/></circle>'
-                '<circle r="7.5" fill="none" stroke="#ff9d00" stroke-opacity="0.55" stroke-width="1">'
-                f'<animateMotion path="{ruta}" dur="{dur:.2f}s" begin="{begin:.2f}s" repeatCount="indefinite"/>'
-                '<animate attributeName="r" values="5;10;5" dur="1.15s" repeatCount="indefinite"/></circle>'
+                '<g filter="url(#nervBloom)">'
+                f'<polygon points="9,0 -7,-3.5 -3,0 -7,3.5" fill="{stroke}" transform="rotate({angulo_deg:.1f})">'
+                f'<animateMotion path="{ruta}" dur="{dur:.2f}s" begin="{begin:.2f}s" rotate="auto" repeatCount="indefinite"/></polygon>'
                 '</g>'
             )
 
         escala_hex = radio_hex / 58.0
-        tamanos_base = {
-            "BALTHASAR": 13.2,
-            "MELCHIOR": 14.0,
-            "CASPER": 15.8,
-        }
+        tamanos_base = {"BALTHASAR": 13.0, "MELCHIOR": 13.8, "CASPER": 15.6}
         font_size_nombre = tamanos_base.get(nombre, 13.5) * escala_hex
+        clip_id = f"clipHex_{nombre.lower()}_{'logo' if modo_logo else 'main'}"
 
+        # Escuadras técnicas en vértices exteriores
+        vx, vy = x + radio_hex * 0.78, y - radio_hex * 0.45
         partes_hex.append(
             '<g>'
-            f'<polygon points="{_hex_points(x, y, radio_hex)}" fill="{fill}" stroke="{stroke}" stroke-width="2.5"/>'
-            f'<polygon points="{_hex_points(x, y, radio_hex - 6.5)}" fill="none" stroke="{stroke}" stroke-opacity="0.38" stroke-width="1"/>'
-            f'<text x="{x:.1f}" y="{y:.1f}" text-anchor="middle" dominant-baseline="central" '
+            f'<defs><clipPath id="{clip_id}"><polygon points="{_hex_points(x, y, radio_hex - 5)}"/></clipPath></defs>'
+            # Halo sutil exterior
+            f'<polygon points="{_hex_points(x, y, radio_hex + 3.5)}" fill="none" stroke="{stroke}" stroke-opacity="0.22" stroke-width="1"/>'
+            # Cuerpo con gradiente radial y retícula CRT interna
+            f'<polygon points="{_hex_points(x, y, radio_hex)}" fill="url(#{grad_id})" stroke="{stroke}" stroke-width="2.4"/>'
+            f'<g clip-path="url(#{clip_id})">'
+            f'<line x1="{x - radio_hex}" y1="{y}" x2="{x + radio_hex}" y2="{y}" stroke="{grid_hex}" stroke-width="1"/>'
+            f'<line x1="{x}" y1="{y - radio_hex}" x2="{x}" y2="{y + radio_hex}" stroke="{grid_hex}" stroke-width="1"/>'
+            f'<polygon points="{_hex_points(x, y, radio_hex - 7.5)}" fill="none" stroke="{stroke}" stroke-opacity="0.42" stroke-width="1"/>'
+            f'<text x="{x:.1f}" y="{y - radio_hex + 17:.1f}" text-anchor="middle" fill="{stroke}" fill-opacity="0.8" font-size="7.2" letter-spacing="1.6" font-family="monospace">MAGI-{cod_nodo}</text>'
+            '</g>'
+            # Nombre limpio y dominante
+            f'<text x="{x:.1f}" y="{y + 2.0:.1f}" text-anchor="middle" dominant-baseline="central" '
             f'fill="{texto_nodo}" font-size="{font_size_nombre:.1f}" font-weight="800" '
-            f'letter-spacing="0.9" font-family="monospace">{nombre}</text>'
+            f'letter-spacing="1.0" font-family="monospace">{nombre}</text>'
+            # Micro-marca de calibración inferior
+            f'<line x1="{x - 14:.1f}" y1="{y + radio_hex - 12:.1f}" x2="{x + 14:.1f}" y2="{y + radio_hex - 12:.1f}" stroke="{stroke}" stroke-opacity="0.55" stroke-width="1.2"/>'
+            f'<circle cx="{vx:.1f}" cy="{vy:.1f}" r="1.6" fill="{stroke}"/>'
             '</g>'
         )
 
     naoko_val = str(est.get("NAOKO", "")).lower()
     auditando = "auditando" in naoko_val
     if modo_logo:
-        pie_txt = "MAGI TRIAD // SYNC"
+        pie_txt = "MAGI-01/02/03 // SYNC BUS"
     elif auditando:
-        pie_txt = "AUDITORÍA CENTRAL → NAOKO ACTIVA"
+        pie_txt = "NAOKO ARBITRAJE // CONVERGENCIA ACTIVA"
     elif activos > 0:
-        pie_txt = f"BUS ACTIVO → {activos} NODO(S) DELIBERANDO"
+        pie_txt = f"NERV-BUS // {activos} NODO(S) EN DELIBERACIÓN"
     else:
-        pie_txt = "AUDITORÍA CENTRAL → NAOKO"
+        pie_txt = "MAGI SYSTEM // AUDITORÍA COMPLETA"
 
-    core_color = "#ff6a00" if activos > 0 else ("#0f766e" if claro else "#00f0d8")
+    core_color = "#ff9900" if activos > 0 else ("#0f766e" if claro else "#00f5d4")
     alto = 286 if (compacta or modo_logo) else 326
-    core_anim = '<animate attributeName="r" values="11;19;11" dur="1.4s" repeatCount="indefinite"/>' if (activos > 0 or auditando) else ""
 
     return (
         '<div style="display:flex;justify-content:center;width:100%;margin:2px 0 4px;">'
         f'<svg viewBox="0 0 480 326" width="580" height="{alto}" style="width:100%;max-width:580px;height:auto;overflow:visible;">'
-        '<defs><filter id="evaGlow" x="-80%" y="-80%" width="260%" height="260%">'
-        '<feGaussianBlur stdDeviation="1.4" result="blur"/><feMerge>'
-        '<feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>'
-        '<path d="M 38 176 L 24 176 L 24 274 L 38 274" fill="none" stroke="#c96a00" stroke-opacity="0.5" stroke-width="1.3"/>'
-        '<path d="M 442 176 L 456 176 L 456 274 L 442 274" fill="none" stroke="#c96a00" stroke-opacity="0.5" stroke-width="1.3"/>'
+        '<defs>'
+        '<radialGradient id="gradBusy" cx="50%" cy="45%" r="60%">'
+        '<stop offset="0%" stop-color="#ff9900" stop-opacity="0.22"/>'
+        '<stop offset="100%" stop-color="#0b0f17" stop-opacity="0.92"/>'
+        '</radialGradient>'
+        '<radialGradient id="gradOk" cx="50%" cy="45%" r="60%">'
+        '<stop offset="0%" stop-color="#00f5d4" stop-opacity="0.20"/>'
+        '<stop offset="100%" stop-color="#0b0f17" stop-opacity="0.92"/>'
+        '</radialGradient>'
+        '<radialGradient id="gradErr" cx="50%" cy="45%" r="60%">'
+        '<stop offset="0%" stop-color="#ff2a55" stop-opacity="0.24"/>'
+        '<stop offset="100%" stop-color="#0b0f17" stop-opacity="0.92"/>'
+        '</radialGradient>'
+        '<filter id="nervBloom" x="-60%" y="-60%" width="220%" height="220%">'
+        '<feGaussianBlur stdDeviation="2.0" result="b"/><feMerge>'
+        '<feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>'
+        '</defs>'
+        # Marcos de consola NERV laterales
+        '<path d="M 34 166 L 20 166 L 20 278 L 34 278" fill="none" stroke="#ff9900" stroke-opacity="0.55" stroke-width="1.4"/>'
+        '<path d="M 446 166 L 460 166 L 460 278 L 446 278" fill="none" stroke="#ff9900" stroke-opacity="0.55" stroke-width="1.4"/>'
         f'{"".join(partes_lineas)}'
-        f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="13" fill="none" stroke="{core_color}" stroke-opacity="0.38" stroke-width="1.2">{core_anim}</circle>'
-        f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="5.5" fill="{core_color}"/>'
+        # Radar / retícula central tipo Evangelion
+        f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="22" fill="none" stroke="{core_color}" stroke-opacity="0.25" stroke-width="1" stroke-dasharray="4 5">'
+        + ('<animateTransform attributeName="transform" type="rotate" from="0 240 162" to="360 240 162" dur="7s" repeatCount="indefinite"/>' if (activos > 0 or auditando) else "")
+        + '</circle>'
+        f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="12" fill="#0b0f17" stroke="{core_color}" stroke-width="1.6"/>'
+        f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="4.5" fill="{core_color}"/>'
         f'{"".join(partes_pulsos)}{"".join(partes_hex)}'
         f'<text x="240" y="314" text-anchor="middle" fill="{label_pie}" font-size="9.5" letter-spacing="2.4" font-family="monospace">{html.escape(pie_txt)}</text>'
         '</svg></div>'
