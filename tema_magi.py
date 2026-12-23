@@ -101,13 +101,33 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             animation: magiCoreBeat 1.15s ease-in-out infinite;
         }}
 
+        /* Oculta solo el badge/enlace de GitHub sin bloquear el control del sidebar */
         [data-testid="stToolbar"],
         [data-testid="stDecoration"],
         [data-testid="stStatusWidget"],
         .stDeployButton,
         header [data-testid="stBaseButton-headerNoPadding"]:has(svg[aria-label*="GitHub"]),
-        a[href*="github.com"] {{
+        header a[href*="github.com"] {{
             display: none !important;
+        }}
+
+        [data-testid="stHeader"] {{
+            background: transparent !important;
+            z-index: 50 !important;
+        }}
+
+        [data-testid="stSidebarCollapseButton"],
+        [data-testid="stSidebarCollapseButton"] button,
+        [data-testid="collapsedControl"],
+        [data-testid="collapsedControl"] button,
+        header [data-testid="stBaseButton-headerNoPadding"]:not(:has(svg[aria-label*="GitHub"])) {{
+            display: flex !important;
+            visibility: visible !important;
+            opacity: 1 !important;
+            color: var(--magi-copper) !important;
+            background-color: var(--magi-panel) !important;
+            border: 1px solid var(--magi-border) !important;
+            border-radius: 2px !important;
         }}
 
         .stApp,
@@ -121,10 +141,6 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             background-size: 32px 32px !important;
             color: var(--magi-text) !important;
             font-family: var(--magi-font) !important;
-        }}
-
-        [data-testid="stHeader"] {{
-            background: transparent !important;
         }}
 
         [data-testid="stSidebar"],
@@ -196,6 +212,19 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             background-color: var(--magi-panel) !important;
             color: var(--magi-text) !important;
             border-color: var(--magi-border) !important;
+        }}
+
+        [data-testid="stTabs"] [data-baseweb="tab-list"] {{
+            overflow-x: auto !important;
+            scrollbar-width: thin !important;
+            gap: 4px !important;
+        }}
+
+        [data-testid="stTabs"] [data-baseweb="tab"] {{
+            flex: 0 0 auto !important;
+            white-space: nowrap !important;
+            padding-left: 10px !important;
+            padding-right: 10px !important;
         }}
 
         [data-testid="stForm"] {{
