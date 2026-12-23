@@ -1,5 +1,5 @@
 import html
-import re
+import st as _st_unused  # no usar; mantener compatibilidad abajo
 import streamlit as st
 
 
@@ -41,7 +41,7 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
     st.markdown(
         f"""
         <style>
-        @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600;700&family=JetBrains+Mono:wght@500;700;800&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600;700&family=JetBrains Mono:wght@500;700;800&display=swap');
 
         :root {{
             --magi-bg: {bg_base};
@@ -101,33 +101,40 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             animation: magiCoreBeat 1.15s ease-in-out infinite;
         }}
 
-        /* Oculta solo el badge/enlace de GitHub sin bloquear el control del sidebar */
+        /* Intentar ocultar badges / Manage app de Streamlit Cloud (si el DOM lo permite) */
         [data-testid="stToolbar"],
         [data-testid="stDecoration"],
         [data-testid="stStatusWidget"],
+        [data-testid="manage-app-button"],
         .stDeployButton,
+        .viewerBadge_container__r5tak,
+        .styles_viewerBadge__CvC9N,
+        iframe[title*="Manage app"],
         header [data-testid="stBaseButton-headerNoPadding"]:has(svg[aria-label*="GitHub"]),
         header a[href*="github.com"] {{
             display: none !important;
         }}
 
+        /* Mantener visible y accesible el botón para abrir/cerrar el panel lateral */
         [data-testid="stHeader"] {{
             background: transparent !important;
-            z-index: 50 !important;
+            z-index: 90 !important;
+            height: 3.2rem !important;
         }}
 
         [data-testid="stSidebarCollapseButton"],
         [data-testid="stSidebarCollapseButton"] button,
         [data-testid="collapsedControl"],
-        [data-testid="collapsedControl"] button,
-        header [data-testid="stBaseButton-headerNoPadding"]:not(:has(svg[aria-label*="GitHub"])) {{
+        [data-testid="collapsedControl"] button {{
             display: flex !important;
             visibility: visible !important;
             opacity: 1 !important;
+            pointer-events: auto !important;
             color: var(--magi-copper) !important;
             background-color: var(--magi-panel) !important;
             border: 1px solid var(--magi-border) !important;
-            border-radius: 2px !important;
+            border-radius: 4px !important;
+            z-index: 100 !important;
         }}
 
         .stApp,
@@ -421,6 +428,7 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             .main .block-container {{
                 padding-left: 12px !important;
                 padding-right: 12px !important;
+                padding-top: 3.4rem !important;
             }}
 
             [data-testid="stChatMessage"] {{
