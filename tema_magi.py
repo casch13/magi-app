@@ -59,35 +59,35 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
 
         @keyframes magiVoltBeat {{
             0% {{
-                opacity: 0.35;
-                stroke-width: 5.0;
+                opacity: 0.42;
+                stroke-width: 6.2;
                 filter: drop-shadow(0 0 0px rgba(255, 209, 128, 0));
             }}
             45% {{
                 opacity: 1;
-                stroke-width: 8.6;
-                filter: drop-shadow(0 0 7px rgba(255, 209, 128, 0.9));
+                stroke-width: 9.8;
+                filter: drop-shadow(0 0 8px rgba(255, 209, 128, 0.92));
             }}
             70% {{
-                opacity: 0.65;
-                stroke-width: 6.2;
-                filter: drop-shadow(0 0 3px rgba(255, 179, 71, 0.55));
+                opacity: 0.72;
+                stroke-width: 7.4;
+                filter: drop-shadow(0 0 4px rgba(255, 179, 71, 0.6));
             }}
             100% {{
-                opacity: 0.35;
-                stroke-width: 5.0;
+                opacity: 0.42;
+                stroke-width: 6.2;
                 filter: drop-shadow(0 0 0px rgba(255, 209, 128, 0));
             }}
         }}
 
-        @keyframes magiCoreOsc {{
+        @keyframes magiCoreBeat {{
             0%, 100% {{
-                transform: translateX(0px);
-                opacity: 0.7;
+                opacity: 0.65;
+                transform: scale(0.94);
             }}
-            50% {{
-                transform: translateX(14px);
+            45% {{
                 opacity: 1;
+                transform: scale(1.16);
             }}
         }}
 
@@ -96,7 +96,9 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
         }}
 
         .magi-volt-core {{
-            animation: magiCoreOsc 1.15s ease-in-out infinite;
+            transform-box: fill-box;
+            transform-origin: center;
+            animation: magiCoreBeat 1.15s ease-in-out infinite;
         }}
 
         [data-testid="stToolbar"],
@@ -443,18 +445,6 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
     poly_casper = "36,254 244,254 244,394 36,394"
     poly_melchior = "436,254 644,254 644,394 436,394"
 
-    def _pulso_linea(ruta: str, activo: bool, delay: float) -> str:
-        if not activo:
-            return ""
-        return (
-            f'<path d="{ruta}" pathLength="100" stroke="#ffd180" stroke-width="5.2" '
-            f'stroke-linecap="square" fill="none" stroke-dasharray="22 28" '
-            f'filter="url(#magiPulseGlow)">'
-            f'<animate attributeName="stroke-dashoffset" from="0" to="-100" '
-            f'dur="0.9s" begin="{delay:.2f}s" repeatCount="indefinite"/>'
-            f'</path>'
-        )
-
     b_kind = "busy" if modo_logo else _clasificar_estado(est.get("BALTHASAR", "⏳"))
     c_kind = "busy" if modo_logo else _clasificar_estado(est.get("CASPER", "⏳"))
     m_kind = "busy" if modo_logo else _clasificar_estado(est.get("MELCHIOR", "⏳"))
@@ -462,6 +452,11 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
     b_busy = bool(animada and b_kind == "busy")
     c_busy = bool(animada and c_kind == "busy")
     m_busy = bool(animada and m_kind == "busy")
+
+    # Cada enlace se detiene solo si AMBAS cajas que une ya terminaron
+    enlace_izq_activo = b_busy or c_busy
+    enlace_der_activo = b_busy or m_busy
+    enlace_centro_activo = c_busy or m_busy
 
     auditando = "auditando" in str(est.get("NAOKO", "")).lower()
     badge_txt = "審議中" if (b_busy or c_busy or m_busy or auditando) else "完了"
@@ -471,11 +466,19 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
     enlace_der = "M 376 244 L 436 268"
     enlace_centro = "M 244 334 L 436 334"
 
-    latido_inferior = ""
-    if c_busy or m_busy:
-        latido_inferior = (
-            f'<path d="{enlace_centro}" stroke="#ffd180" stroke-linecap="square" fill="none" class="magi-volt-bus"/>'
-            '<rect x="316" y="329" width="34" height="10" rx="1" fill="#ffe4a8" class="magi-volt-core"/>'
+    def _latido_bus(ruta: str, activo: bool, x1: float, y1: float, x2: float, y2: float, delay_s: float) -> str:
+        if not activo:
+            return ""
+        delay_style = f"animation-delay:{delay_s:.2f}s;"
+        mx = (x1 + x2) / 2.0
+        my = (y1 + y2) / 2.0
+        return (
+            f'<path d="{ruta}" stroke="#ffd180" stroke-linecap="round" fill="none" '
+            f'class="magi-volt-bus" style="{delay_style}"/>'
+            f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" '
+            f'stroke="#ffe4a8" stroke-width="4.5" stroke-linecap="round" opacity="0.55"/>'
+            f'<circle cx="{mx:.1f}" cy="{my:.1f}" r="5.5" fill="#fff0c2" '
+            f'class="magi-volt-core" style="{delay_style}"/>'
         )
 
     rails_svg = (
@@ -490,9 +493,9 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
         f'<path d="{enlace_izq}" stroke="{cobre}" stroke-width="11" stroke-linecap="round" fill="none"/>'
         f'<path d="{enlace_der}" stroke="{cobre}" stroke-width="11" stroke-linecap="round" fill="none"/>'
         f'<path d="{enlace_centro}" stroke="{cobre}" stroke-width="11" stroke-linecap="square" fill="none"/>'
-        f'{_pulso_linea(enlace_izq, b_busy or c_busy, 0.0)}'
-        f'{_pulso_linea(enlace_der, b_busy or m_busy, 0.2)}'
-        f'{latido_inferior}'
+        f'{_latido_bus(enlace_izq, enlace_izq_activo, 304.0, 244.0, 244.0, 268.0, 0.0)}'
+        f'{_latido_bus(enlace_der, enlace_der_activo, 376.0, 244.0, 436.0, 268.0, 0.2)}'
+        f'{_latido_bus(enlace_centro, enlace_centro_activo, 252.0, 334.0, 428.0, 334.0, 0.4)}'
     )
 
     meta_izq_svg = (
@@ -523,9 +526,6 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
     return (
         f'<div style="display:flex;justify-content:center;width:100%;background:{marco_bg};padding:6px 4px;">'
         f'<svg viewBox="0 0 680 416" width="680" height="{alto}" style="width:100%;max-width:680px;height:auto;overflow:visible;">'
-        '<defs><filter id="magiPulseGlow" x="-40%" y="-40%" width="180%" height="180%">'
-        '<feGaussianBlur stdDeviation="3.2" result="b"/><feMerge>'
-        '<feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>'
         f'{rails_svg}{meta_izq_svg}{meta_der_svg}{bloques_svg}'
         f'</svg></div>'
     )
