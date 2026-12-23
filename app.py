@@ -40,6 +40,7 @@ DIAS_SESION_DEFAULT = 7
 TEMPERATURA_NODOS = 0.2
 TIMEOUT_INTENTO = 14.0
 TIMEOUT_INTENTO_CASPER = 4.5
+COOLDOWN_OPENROUTER_CASPER_S = 180.0
 LIMITE_GLOBAL_NODOS = 28.0
 TIMEOUT_BUSQUEDA_WEB = 7.5
 TIMEOUT_BUSQUEDA_WEB_FORZADA = 10.0
@@ -688,6 +689,8 @@ if "chat_actual" not in st.session_state or st.session_state.chat_actual not in 
     st.session_state.chat_actual = list(st.session_state.chats.keys())[-1]
 st.session_state.setdefault("reintentar_texto", None)
 st.session_state.setdefault("casper_offset", 0)
+st.session_state.setdefault("casper_or_cooldown_hasta", 0.0)
+st.session_state.setdefault("casper_or_modelos_cooldown", {})
 
 # --- Barra lateral ---
 with st.sidebar:
@@ -711,7 +714,11 @@ with st.sidebar:
     if s2.button("Salir", use_container_width=True):
         _borrar_param("sesion")
         _borrar_param("vista")
-        for k in ("usuario_actual", "es_admin", "vista_actual", "chats", "chat_actual", "reintentar_texto", "metricas_nodos", "casper_offset", "admin_cache"):
+        for k in (
+            "usuario_actual", "es_admin", "vista_actual", "chats", "chat_actual",
+            "reintentar_texto", "metricas_nodos", "casper_offset",
+            "casper_or_cooldown_hasta", "casper_or_modelos_cooldown", "admin_cache"
+        ):
             st.session_state.pop(k, None)
         st.rerun()
     if st.button("Nueva consulta", type="primary", use_container_width=True):
@@ -907,22 +914,58 @@ def consultar_balthasar(gk, ork, hist, q, mods, modo):
             det.append(f"{mod_real}:{_err(e)}")
     return {"texto": f"[ERROR BALTHASAR] {' | '.join(det)}", "ok": False, "tiempo": round(time.time() - t0, 1), "modelo": mods[0], "error_resumen": det[-1], "detalle_intentos": det}
 
-def consultar_casper(gk, ork, hist, q, mods_or, fb_groq, modo, offset=0):
+def consultar_casper(gk, ork, hist, q, mods_or, fb_groq, modo, offset=0, or_cooldown_hasta=0.0, modelos_cooldown=None):
     t0, mt, det = time.time(), _max_tok(modo), []
-    conc = [m for m in mods_or if m != "openrouter/free"]
-    primero = conc[offset % len(conc)] if conc else "openrouter/free"
-    tries = [(ork, "https://openrouter.ai/api/v1", primero, "", TIMEOUT_INTENTO_CASPER)]
-    if primero != "openrouter/free":
-        tries.append((ork, "https://openrouter.ai/api/v1", "openrouter/free", "", TIMEOUT_INTENTO_CASPER))
+    ahora = time.time()
+    cd_map = dict(modelos_cooldown or {})
+    or_en_cooldown = ahora < float(or_cooldown_hasta or 0.0)
+
+    tries = []
+    if ork and not or_en_cooldown:
+        conc = [m for m in mods_or if m != "openrouter/free" and float(cd_map.get(m, 0.0)) <= ahora]
+        if conc:
+            primero = conc[offset % len(conc)]
+            tries.append((ork, "https://openrouter.ai/api/v1", primero, "", TIMEOUT_INTENTO_CASPER))
+        if float(cd_map.get("openrouter/free", 0.0)) <= ahora:
+            tries.append((ork, "https://openrouter.ai/api/v1", "openrouter/free", "", TIMEOUT_INTENTO_CASPER))
+    elif ork and or_en_cooldown:
+        det.append("OR:cooldown")
+
     if fb_groq:
         tries.append((gk, "https://api.groq.com/openai/v1", fb_groq, " (respaldo Groq)", 8.0))
+
+    fallos_or = 0
     for key, url, mod, suf, tl in tries:
         try:
             txt = _llamar_openai(key, url, mod, _msgs(hist, q, modo, "CASPER"), mt, tl)
-            return {"texto": txt, "ok": True, "tiempo": round(time.time() - t0, 1), "modelo": mod + suf, "error_resumen": "", "detalle_intentos": det + [f"{mod + suf}:OK"]}
+            return {
+                "texto": txt,
+                "ok": True,
+                "tiempo": round(time.time() - t0, 1),
+                "modelo": mod + suf,
+                "error_resumen": "",
+                "detalle_intentos": det + [f"{mod + suf}:OK"],
+                "or_fallo": False,
+                "modelo_or_fallido": None,
+            }
         except Exception as e:
-            det.append(f"{mod + suf}:{_err(e)}")
-    return {"texto": f"[ERROR CASPER] {' | '.join(det)}", "ok": False, "tiempo": round(time.time() - t0, 1), "modelo": tries[0][2], "error_resumen": det[-1], "detalle_intentos": det}
+            err_c = _err(e)
+            det.append(f"{mod + suf}:{err_c}")
+            if "openrouter.ai" in url:
+                fallos_or += 1
+                if "429" in err_c:
+                    cd_map[mod] = ahora + COOLDOWN_OPENROUTER_CASPER_S
+
+    return {
+        "texto": f"[ERROR CASPER] {' | '.join(det)}",
+        "ok": False,
+        "tiempo": round(time.time() - t0, 1),
+        "modelo": tries[0][2] if tries else "openrouter/free",
+        "error_resumen": det[-1] if det else "Sin intentos",
+        "detalle_intentos": det,
+        "or_fallo": fallos_or > 0,
+        "modelos_cooldown": cd_map,
+    }
 
 # --- NAOKO (Juez a ciegas con respaldo Gemini + Groq) ---
 def _armar_prompt_naoko(q, rm, rb, rc, modo, hist=None, datos_web=None):
@@ -1206,6 +1249,8 @@ if pregunta:
     mb, mc = st.session_state.modelos_balthasar, st.session_state.modelos_casper
     fb_g = "openai/gpt-oss-20b" if "openai/gpt-oss-20b" in mb else (mb[1] if len(mb) > 1 and mb[1] != mb[0] else "openai/gpt-oss-20b")
     off = st.session_state.casper_offset
+    cd_or_hasta = float(st.session_state.casper_or_cooldown_hasta or 0.0)
+    cd_modelos = dict(st.session_state.casper_or_modelos_cooldown or {})
     hist_c = list(chat_act["mensajes"])
 
     with st.chat_message("user", avatar="👤"):
@@ -1222,7 +1267,7 @@ if pregunta:
             futs = {
                 ex.submit(consultar_melchior, gk, hist_c, pregunta, modo_profundidad): "MELCHIOR",
                 ex.submit(consultar_balthasar, gk, ork, hist_c, pregunta, mb, modo_profundidad): "BALTHASAR",
-                ex.submit(consultar_casper, gk, ork, hist_c, pregunta, mc, fb_g, modo_profundidad, off): "CASPER",
+                ex.submit(consultar_casper, gk, ork, hist_c, pregunta, mc, fb_g, modo_profundidad, off, cd_or_hasta, cd_modelos): "CASPER",
             }
             if usar_web:
                 futs[ex.submit(buscar_web_independiente, pregunta, hist_c, False)] = "WEB"
@@ -1252,6 +1297,10 @@ if pregunta:
             ex.shutdown(wait=False, cancel_futures=True)
 
         rm, rb, rc = res_map["MELCHIOR"], res_map["BALTHASAR"], res_map["CASPER"]
+        if "modelos_cooldown" in rc:
+            st.session_state.casper_or_modelos_cooldown = rc["modelos_cooldown"]
+        if rc.get("or_fallo"):
+            st.session_state.casper_or_cooldown_hasta = time.time() + COOLDOWN_OPENROUTER_CASPER_S
         if not rc["ok"] or "respaldo Groq" in rc.get("modelo", ""):
             st.session_state.casper_offset = off + 1
         for n, r in (("MELCHIOR", rm), ("BALTHASAR", rb), ("CASPER", rc)):
