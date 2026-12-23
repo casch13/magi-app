@@ -546,7 +546,7 @@ def registrar_evento_uso(usuario, ev):
             cur, sha, _ = _leer_json_gh(ARCHIVO_USO)
             rec = cur.setdefault("usuarios", {}).setdefault(usuario, {
                 "total_logins": 0, "ultimo_login": "", "ultima_actividad": "", "ultima_actividad_ts": 0,
-                "consultas": 0, "consenso_3_3": 0, "consultas_web": 0, "fuentes_web_total": 0,
+                "consultas": 0, "consenso_3_3": 0, "consenso_4_4": 0, "consultas_web": 0, "fuentes_web_total": 0,
                 "reauditorias": 0, "reintentos": 0, "chats_eliminados": 0, "nodos": {}, "modelos": {}, "por_dia": {}
             })
             ts, now, t = time.time(), hora_actual(), ev.get("tipo")
@@ -556,6 +556,7 @@ def registrar_evento_uso(usuario, ev):
             elif t == "consulta":
                 rec["consultas"] += 1
                 rec["consenso_3_3"] += int(bool(ev.get("consenso_3_3")))
+                rec["consenso_4_4"] = int(rec.get("consenso_4_4") or 0) + int(bool(ev.get("consenso_4_4")))
                 if ev.get("web_activa"):
                     rec["consultas_web"] += 1
                     rec["fuentes_web_total"] += int(ev.get("fuentes_web", 0))
@@ -622,7 +623,7 @@ def mostrar_panel_perfil(usuario, es_admin, chats):
     tel = (uso_raw.get("usuarios") or {}).get(usuario) or {}
     chats_con_mensajes = {cid: d for cid, d in chats.items() if d.get("mensajes")}
     total_turnos = sum(len(d.get("mensajes") or []) for d in chats_con_mensajes.values())
-    consensos_3_3 = int(tel.get("consenso_3_3") or 0)
+    consensos_4_4 = int(tel.get("consenso_4_4") or tel.get("consenso_3_3") or 0)
     consultas_tel = max(int(tel.get("consultas") or 0), total_turnos)
 
     st.session_state.setdefault("metricas_reset_ts", 0.0)
@@ -641,16 +642,16 @@ def mostrar_panel_perfil(usuario, es_admin, chats):
             for m in (d.get("mensajes") or [])
             if float(d.get("actualizado_ts") or 0.0) >= reset_ts
         )
-        tasa_3_3 = "—"
+        tasa_4_4 = "—"
     else:
         consultas_perfil = consultas_tel
         fuentes_perfil = int(tel.get("fuentes_web_total") or 0)
-        tasa_3_3 = f"{round((consensos_3_3 / int(tel['consultas'])) * 100)}%" if int(tel.get("consultas") or 0) > 0 else "—"
+        tasa_4_4 = f"{round((consensos_4_4 / int(tel['consultas'])) * 100)}%" if int(tel.get("consultas") or 0) > 0 else "—"
 
     k1, k2, k3, k4 = st.columns(4)
     k1.metric("Chats guardados", len(chats_con_mensajes))
     k2.metric("Consultas", consultas_perfil)
-    k3.metric("Nodos 3/3 OK", tasa_3_3)
+    k3.metric("Nodos 4/4 OK", tasa_4_4)
     k4.metric("Fuentes web", fuentes_perfil)
 
     st.subheader("Información de la cuenta")
@@ -908,8 +909,10 @@ with st.sidebar:
         with st.expander("Salud de nodos"):
             for nom in ("MELCHIOR", "BALTHASAR", "CASPER", "NAOKO"):
                 m = st.session_state.metricas_nodos.get(nom)
-                if m and m["total"]:
+                if m and m.get("total"):
                     st.caption(f"**{nom}**: {round(m['ok'] / m['total'] * 100)}% • ~{round(m['suma_tiempo'] / m['total'], 1)}s")
+                else:
+                    st.caption(f"**{nom}**: —")
     st.divider()
     st.caption("HISTORIAL SINCRONIZADO")
     col_busq, col_limp = st.columns([7, 2], gap="small", vertical_alignment="center")
@@ -1501,7 +1504,8 @@ if pregunta:
                     "web_desactivada": not usar_web,
                     "error_web": _err(e)
                 }
-            registrar_metrica("NAOKO", ok_n, round(time.time() - t0_n, 1))
+            t_naoko = round(time.time() - t0_n, 1)
+            registrar_metrica("NAOKO", ok_n, t_naoko)
 
         turno = {
             "fecha": hora_actual(),
@@ -1530,12 +1534,14 @@ if pregunta:
             "tipo": "consulta",
             "modo": modo_profundidad,
             "consenso_3_3": bool(rm["ok"] and rb["ok"] and rc["ok"]),
+            "consenso_4_4": bool(rm["ok"] and rb["ok"] and rc["ok"] and ok_n),
             "web_activa": bool(rn["web_activa"]),
             "fuentes_web": len(rn["fuentes"]),
             "nodos": {
                 "MELCHIOR": {"ok": rm["ok"], "tiempo": rm["tiempo"], "modelo": rm["modelo"]},
                 "BALTHASAR": {"ok": rb["ok"], "tiempo": rb["tiempo"], "modelo": rb["modelo"]},
-                "CASPER": {"ok": rc["ok"], "tiempo": rc["tiempo"], "modelo": rc["modelo"]}
+                "CASPER": {"ok": rc["ok"], "tiempo": rc["tiempo"], "modelo": rc["modelo"]},
+                "NAOKO": {"ok": ok_n, "tiempo": t_naoko, "modelo": rn.get("modelo_naoko", "")},
             }
         })
         st.session_state.pop("admin_cache", None)
