@@ -391,7 +391,6 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
     claro = _es_claro(st.session_state.get("tema", "oscuro"))
 
     texto_nodo = "#0f172a" if claro else "#e6edf7"
-    sub_nodo = "#334155" if claro else "#93a4bc"
     label_pie = "#334155" if claro else "#9fb0c7"
 
     paleta = {
@@ -421,7 +420,6 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
 
         kind = "busy" if modo_logo else _clasificar_estado(val)
         stroke, fill = paleta[kind]
-        val_limpio = html.escape(re.sub(r"\s+", " ", str(val)).strip())
         es_busy = bool(animada and kind == "busy")
         if es_busy:
             activos += 1
@@ -452,14 +450,21 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
                 '</g>'
             )
 
+        escala_hex = radio_hex / 58.0
+        tamanos_base = {
+            "BALTHASAR": 13.2,
+            "MELCHIOR": 14.0,
+            "CASPER": 15.8,
+        }
+        font_size_nombre = tamanos_base.get(nombre, 13.5) * escala_hex
+
         partes_hex.append(
             '<g>'
             f'<polygon points="{_hex_points(x, y, radio_hex)}" fill="{fill}" stroke="{stroke}" stroke-width="2.5"/>'
             f'<polygon points="{_hex_points(x, y, radio_hex - 6.5)}" fill="none" stroke="{stroke}" stroke-opacity="0.38" stroke-width="1"/>'
-            f'<text x="{x:.1f}" y="{y - 19:.1f}" text-anchor="middle" fill="{sub_nodo}" font-size="8.0" letter-spacing="1.3" font-family="monospace">MAGI // NODO</text>'
-            f'<text x="{x:.1f}" y="{y + 2:.1f}" text-anchor="middle" fill="{texto_nodo}" font-size="11.6" font-weight="800" letter-spacing="1.0" font-family="monospace">{nombre}</text>'
-            f'<line x1="{x - 28:.1f}" y1="{y + 12:.1f}" x2="{x + 28:.1f}" y2="{y + 12:.1f}" stroke="{stroke}" stroke-opacity="0.45" stroke-width="1"/>'
-            f'<text x="{x:.1f}" y="{y + 27:.1f}" text-anchor="middle" fill="{stroke}" font-size="9.6" font-weight="700" font-family="monospace">{val_limpio}</text>'
+            f'<text x="{x:.1f}" y="{y:.1f}" text-anchor="middle" dominant-baseline="central" '
+            f'fill="{texto_nodo}" font-size="{font_size_nombre:.1f}" font-weight="800" '
+            f'letter-spacing="0.9" font-family="monospace">{nombre}</text>'
             '</g>'
         )
 
