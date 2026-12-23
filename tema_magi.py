@@ -29,7 +29,6 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
     text_muted = "#334155" if claro else "#8ea2b8"
 
     accent_copper = "#b86527" if claro else "#c86d28"
-    accent_slate = "#4c6f91" if claro else "#5b82a8"
     accent_ok = "#0f766e" if claro else "#2dd4bf"
     accent_err = "#be123c" if claro else "#fb7185"
 
@@ -53,7 +52,6 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             --magi-text: {text_main};
             --magi-muted: {text_muted};
             --magi-copper: {accent_copper};
-            --magi-slate: {accent_slate};
             --magi-ok: {accent_ok};
             --magi-err: {accent_err};
             --magi-font: {font_mono};
@@ -393,17 +391,18 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
         "busy": "#5c7f9e" if claro else "#4c6f91",
     }
 
-    # Polígonos inspirados en el panel MAGI de Evangelion (arriba central + dos bases inferiores)
     poly_balthasar = "220,24 440,24 440,192 365,244 295,244 220,192"
     poly_casper = "36,248 242,248 242,388 36,388"
     poly_melchior = "418,248 624,248 624,388 418,388"
 
-    def _pulso_bus(ruta: str, activo: bool, delay: float) -> str:
+    def _pulso_linea(ruta: str, activo: bool, delay: float) -> str:
         if not activo:
             return ""
         return (
-            f'<path d="{ruta}" stroke="#ffb347" stroke-width="4.2" stroke-linecap="square" fill="none" stroke-dasharray="14 38">'
-            f'<animate attributeName="stroke-dashoffset" from="0" to="-52" dur="0.95s" begin="{delay:.2f}s" repeatCount="indefinite"/>'
+            f'<path d="{ruta}" stroke="#ffd180" stroke-width="5.5" stroke-linecap="butt" '
+            f'fill="none" stroke-dasharray="28 84" filter="url(#magiPulseGlow)">'
+            f'<animate attributeName="stroke-dashoffset" from="0" to="-112" '
+            f'dur="1.05s" begin="{delay:.2f}s" repeatCount="indefinite"/>'
             f'</path>'
         )
 
@@ -419,7 +418,11 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
     badge_txt = "審議中" if (b_busy or c_busy or m_busy or auditando) else "完了"
     alto = 290 if (compacta or modo_logo) else 340
 
-    # Rieles superiores y conectores centrales hacia MAGI
+    # Líneas gruesas continuas que unen las 3 figuras geométricas
+    enlace_izq = "M 295 244 L 210 250"
+    enlace_der = "M 365 244 L 450 250"
+    enlace_base = "M 242 318 L 418 318"
+
     rails_svg = (
         f'<line x1="28" y1="42" x2="206" y2="42" stroke="{rail_cyan}" stroke-width="2.2"/>'
         f'<line x1="28" y1="50" x2="206" y2="50" stroke="{rail_cyan}" stroke-width="2.2"/>'
@@ -429,14 +432,14 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
         f'<line x1="28" y1="146" x2="206" y2="146" stroke="{rail_cyan}" stroke-width="2.2"/>'
         f'<line x1="454" y1="138" x2="632" y2="138" stroke="{rail_cyan}" stroke-width="2.2"/>'
         f'<line x1="454" y1="146" x2="632" y2="146" stroke="{rail_cyan}" stroke-width="2.2"/>'
-        # Conectores desde el núcleo MAGI hacia los 3 nodos
-        f'<path d="M 330 256 L 295 214" stroke="{cobre}" stroke-width="11" fill="none"/>'
-        f'<path d="M 330 256 L 365 214" stroke="{cobre}" stroke-width="11" fill="none"/>'
-        f'<path d="M 242 318 L 418 318" stroke="{cobre}" stroke-width="11" fill="none"/>'
-        f'{_pulso_bus("M 330 256 L 295 214", b_busy, 0.0)}'
-        f'{_pulso_bus("M 330 256 L 365 214", m_busy, 0.2)}'
-        f'{_pulso_bus("M 330 286 L 242 318", c_busy, 0.4)}'
-        f'{_pulso_bus("M 330 286 L 418 318", m_busy, 0.6)}'
+        # Conexiones gruesas entre los 3 bloques
+        f'<path d="{enlace_izq}" stroke="{cobre}" stroke-width="11" stroke-linejoin="round" fill="none"/>'
+        f'<path d="{enlace_der}" stroke="{cobre}" stroke-width="11" stroke-linejoin="round" fill="none"/>'
+        f'<path d="{enlace_base}" stroke="{cobre}" stroke-width="11" fill="none"/>'
+        # Pulsos sobre las líneas de los nodos activos
+        f'{_pulso_linea(enlace_izq, b_busy or c_busy, 0.0)}'
+        f'{_pulso_linea(enlace_der, b_busy or m_busy, 0.25)}'
+        f'{_pulso_linea(enlace_base, c_busy or m_busy, 0.5)}'
     )
 
     meta_izq_svg = (
@@ -462,12 +465,14 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
         f'<text x="139" y="325" text-anchor="middle" fill="{texto_bloque}" font-size="25" font-weight="800" letter-spacing="1.1" font-family="monospace">CASPER-3</text>'
         f'<polygon points="{poly_melchior}" fill="{fill_por_estado[m_kind]}" stroke="{cobre}" stroke-width="2.5"/>'
         f'<text x="521" y="325" text-anchor="middle" fill="{texto_bloque}" font-size="25" font-weight="800" letter-spacing="1.1" font-family="monospace">MELCHIOR-1</text>'
-        f'<text x="330" y="280" text-anchor="middle" fill="{cobre}" font-size="25" font-weight="800" letter-spacing="3" font-family="monospace">MAGI</text>'
     )
 
     return (
         f'<div style="display:flex;justify-content:center;width:100%;background:{marco_bg};padding:6px 4px;">'
         f'<svg viewBox="0 0 660 412" width="660" height="{alto}" style="width:100%;max-width:660px;height:auto;overflow:visible;">'
+        '<defs><filter id="magiPulseGlow" x="-40%" y="-40%" width="180%" height="180%">'
+        '<feGaussianBlur stdDeviation="3.2" result="b"/><feMerge>'
+        '<feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>'
         f'{rails_svg}{meta_izq_svg}{meta_der_svg}{bloques_svg}'
         f'</svg></div>'
     )
