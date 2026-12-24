@@ -40,7 +40,7 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
     st.markdown(
         f"""
         <style>
-        @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600;700&family=JetBrains Mono:wght@500;700;800&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600;700&family=JetBrains+Mono:wght@500;700;800&display=swap');
 
         :root {{
             --magi-bg: {bg_base};
@@ -136,7 +136,7 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             border-radius: 2px !important;
             color: var(--magi-text) !important;
         }}
-        [data-testid="stChatMessage"] > div {{ min-width: 0 !important; flex: 1 1 auto !important; }}
+        [data-testid="stChatMessage"] > div:last-child {{ min-width: 0 !important; flex: 1 1 auto !important; }}
         [data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] {{
             padding-right: 6px !important;
             overflow-wrap: break-word !important;
