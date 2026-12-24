@@ -1,5 +1,4 @@
 import html
-import re
 import streamlit as st
 
 
@@ -58,50 +57,20 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
         }}
 
         @keyframes magiVoltBeat {{
-            0% {{
-                opacity: 0.42;
-                stroke-width: 6.2;
-                filter: drop-shadow(0 0 0px rgba(255, 209, 128, 0));
-            }}
-            45% {{
-                opacity: 1;
-                stroke-width: 9.8;
-                filter: drop-shadow(0 0 8px rgba(255, 209, 128, 0.92));
-            }}
-            70% {{
-                opacity: 0.72;
-                stroke-width: 7.4;
-                filter: drop-shadow(0 0 4px rgba(255, 179, 71, 0.6));
-            }}
-            100% {{
-                opacity: 0.42;
-                stroke-width: 6.2;
-                filter: drop-shadow(0 0 0px rgba(255, 209, 128, 0));
-            }}
+            0% {{ opacity: 0.42; stroke-width: 6.2; filter: drop-shadow(0 0 0px rgba(255, 209, 128, 0)); }}
+            45% {{ opacity: 1; stroke-width: 9.8; filter: drop-shadow(0 0 8px rgba(255, 209, 128, 0.92)); }}
+            70% {{ opacity: 0.72; stroke-width: 7.4; filter: drop-shadow(0 0 4px rgba(255, 179, 71, 0.6)); }}
+            100% {{ opacity: 0.42; stroke-width: 6.2; filter: drop-shadow(0 0 0px rgba(255, 209, 128, 0)); }}
         }}
 
         @keyframes magiCoreBeat {{
-            0%, 100% {{
-                opacity: 0.65;
-                transform: scale(0.94);
-            }}
-            45% {{
-                opacity: 1;
-                transform: scale(1.16);
-            }}
+            0%, 100% {{ opacity: 0.65; transform: scale(0.94); }}
+            45% {{ opacity: 1; transform: scale(1.16); }}
         }}
 
-        .magi-volt-bus {{
-            animation: magiVoltBeat 1.15s ease-in-out infinite;
-        }}
+        .magi-volt-bus {{ animation: magiVoltBeat 1.15s ease-in-out infinite; }}
+        .magi-volt-core {{ transform-box: fill-box; transform-origin: center; animation: magiCoreBeat 1.15s ease-in-out infinite; }}
 
-        .magi-volt-core {{
-            transform-box: fill-box;
-            transform-origin: center;
-            animation: magiCoreBeat 1.15s ease-in-out infinite;
-        }}
-
-        /* Intentar ocultar badges / Manage app de Streamlit Cloud (si el DOM lo permite) */
         [data-testid="stToolbar"],
         [data-testid="stDecoration"],
         [data-testid="stStatusWidget"],
@@ -115,12 +84,7 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             display: none !important;
         }}
 
-        /* Mantener visible y accesible el botón para abrir/cerrar el panel lateral */
-        [data-testid="stHeader"] {{
-            background: transparent !important;
-            z-index: 90 !important;
-            height: 3.2rem !important;
-        }}
+        [data-testid="stHeader"] {{ background: transparent !important; z-index: 90 !important; }}
 
         [data-testid="stSidebarCollapseButton"],
         [data-testid="stSidebarCollapseButton"] button,
@@ -150,24 +114,17 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             font-family: var(--magi-font) !important;
         }}
 
-        [data-testid="stSidebar"],
-        [data-testid="stSidebar"] > div {{
+        [data-testid="stSidebar"], [data-testid="stSidebar"] > div {{
             background-color: var(--magi-sidebar) !important;
             color: var(--magi-text) !important;
             border-right: 1px solid var(--magi-border) !important;
         }}
-
-        [data-testid="stSidebar"] label,
-        [data-testid="stSidebar"] .stMarkdown,
-        [data-testid="stSidebar"] .stCaption {{
+        [data-testid="stSidebar"] label, [data-testid="stSidebar"] .stMarkdown, [data-testid="stSidebar"] .stCaption {{
             color: var(--magi-text) !important;
         }}
 
-        [data-testid="stBottom"],
-        [data-testid="stBottom"] > div,
-        [data-testid="stChatInput"],
-        [data-testid="stChatInput"] > div,
-        [data-testid="stChatInput"] textarea {{
+        [data-testid="stBottom"], [data-testid="stBottom"] > div,
+        [data-testid="stChatInput"], [data-testid="stChatInput"] > div, [data-testid="stChatInput"] textarea {{
             background-color: {input_bg} !important;
             color: var(--magi-text) !important;
             border-color: var(--magi-border) !important;
@@ -179,275 +136,73 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             border-radius: 2px !important;
             color: var(--magi-text) !important;
         }}
-
-        [data-testid="stChatMessage"] > div {{
-            min-width: 0 !important;
-            flex: 1 1 auto !important;
-        }}
-
-        [data-testid="stChatMessage"] [data-testid="stMarkdownContainer"],
-        [data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] p,
-        [data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] li,
-        [data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] h1,
-        [data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] h2,
-        [data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] h3,
-        [data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] strong {{
-            color: var(--magi-text) !important;
-        }}
-
+        [data-testid="stChatMessage"] > div {{ min-width: 0 !important; flex: 1 1 auto !important; }}
         [data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] {{
             padding-right: 6px !important;
             overflow-wrap: break-word !important;
             word-break: normal !important;
+            color: var(--magi-text) !important;
         }}
+        [data-testid="stChatMessage"] h3 .st-emotion-cache-10trblm, [data-testid="stChatMessage"] h3 a {{ display: none !important; }}
+        [data-testid="stChatMessage"] [data-testid="stCaptionContainer"], [data-testid="stChatMessage"] .stCaption {{ color: var(--magi-muted) !important; }}
 
-        [data-testid="stChatMessage"] h3 .st-emotion-cache-10trblm,
-        [data-testid="stChatMessage"] h3 a {{
-            display: none !important;
-        }}
-
-        [data-testid="stChatMessage"] [data-testid="stCaptionContainer"],
-        [data-testid="stChatMessage"] .stCaption {{
-            color: var(--magi-muted) !important;
-        }}
-
-        [data-testid="stExpander"],
-        [data-testid="stExpander"] details,
-        [data-testid="stExpander"] summary,
-        [data-testid="stExpander"] summary span,
-        [data-testid="stExpander"] summary p {{
+        [data-testid="stExpander"], [data-testid="stExpander"] details, [data-testid="stExpander"] summary,
+        [data-testid="stExpander"] summary span, [data-testid="stExpander"] summary p {{
             background-color: var(--magi-panel) !important;
             color: var(--magi-text) !important;
             border-color: var(--magi-border) !important;
         }}
 
-        [data-testid="stTabs"] [data-baseweb="tab-list"] {{
-            overflow-x: auto !important;
-            scrollbar-width: thin !important;
-            gap: 4px !important;
+        [data-testid="stTabs"] [data-baseweb="tab-list"] {{ overflow-x: auto !important; scrollbar-width: thin !important; gap: 4px !important; }}
+        [data-testid="stTabs"] [data-baseweb="tab"] {{ flex: 0 0 auto !important; white-space: nowrap !important; padding: 0 10px !important; }}
+
+        [data-testid="stForm"] {{ background-color: var(--magi-panel) !important; border: 1px solid var(--magi-border) !important; border-radius: 2px !important; padding: 18px 20px !important; }}
+        [data-testid="stForm"] label, [data-testid="stForm"] [data-testid="stWidgetLabel"] p {{ color: var(--magi-copper) !important; font-family: var(--magi-font) !important; font-size: 0.78rem !important; letter-spacing: 0.1em !important; }}
+
+        [data-baseweb="input"], [data-baseweb="base-input"], .stTextInput input, .stTextInput input::placeholder {{
+            background-color: {input_bg} !important; color: var(--magi-text) !important; border-color: var(--magi-border) !important; border-radius: 2px !important;
         }}
 
-        [data-testid="stTabs"] [data-baseweb="tab"] {{
-            flex: 0 0 auto !important;
-            white-space: nowrap !important;
-            padding-left: 10px !important;
-            padding-right: 10px !important;
+        .stButton > button, .stDownloadButton > button, [data-testid="stBaseButton-secondary"], [data-testid="stBaseButton-headerNoPadding"] {{
+            background-color: {btn_bg} !important; color: {btn_fg} !important; border: 1px solid var(--magi-border) !important; border-radius: 2px !important; font-family: var(--magi-font) !important; font-weight: 600 !important; opacity: 1 !important;
+        }}
+        .stButton > button:hover, .stDownloadButton > button:hover {{ border-color: var(--magi-copper) !important; color: var(--magi-copper) !important; }}
+        .stButton > button[kind="primary"], .stDownloadButton > button[kind="primary"], [data-testid="stBaseButton-primary"] {{
+            background-color: var(--magi-copper) !important; color: #07090c !important; border-color: var(--magi-copper) !important; font-weight: 700 !important;
         }}
 
-        [data-testid="stForm"] {{
-            background-color: var(--magi-panel) !important;
-            border: 1px solid var(--magi-border) !important;
-            border-radius: 2px !important;
-            padding: 18px 20px !important;
-        }}
+        .magi-topbar {{ display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; margin-bottom: 14px; background: var(--magi-panel); border: 1px solid var(--magi-border); border-left: 4px solid var(--magi-copper); }}
+        .magi-topbar-name {{ font-family: var(--magi-font); font-weight: 800; letter-spacing: 0.16em; color: var(--magi-copper); font-size: 0.94rem; }}
+        .magi-topbar-tag {{ font-family: var(--magi-font); color: var(--magi-muted); font-size: 0.76rem; letter-spacing: 0.08em; margin-left: 8px; }}
+        .magi-pill {{ font-family: var(--magi-font); font-size: 0.72rem; font-weight: 700; padding: 3px 10px; border: 1px solid currentColor; white-space: nowrap; }}
+        .magi-pill-ok {{ color: var(--magi-ok); background: rgba(47, 158, 122, 0.12); }}
+        .magi-pill-amber {{ color: var(--magi-copper); background: rgba(200, 109, 40, 0.14); }}
 
-        [data-testid="stForm"] label,
-        [data-testid="stForm"] [data-testid="stWidgetLabel"] p {{
-            color: var(--magi-copper) !important;
-            font-family: var(--magi-font) !important;
-            font-size: 0.78rem !important;
-            letter-spacing: 0.1em !important;
-        }}
+        .magi-login-banner, .magi-empty-box {{ background: var(--magi-panel); border: 1px solid var(--magi-border); border-top: 3px solid var(--magi-copper); padding: 16px 18px; margin: 10px 0 14px; }}
+        .magi-login-title, .magi-empty-title {{ font-family: var(--magi-font); font-weight: 800; letter-spacing: 0.14em; color: var(--magi-copper); font-size: 1.15rem; margin-bottom: 4px; }}
+        .magi-login-sub, .magi-empty-sub {{ color: var(--magi-muted); font-size: 0.86rem; line-height: 1.45; }}
 
-        [data-baseweb="input"],
-        [data-baseweb="base-input"],
-        .stTextInput input,
-        .stTextInput input::placeholder {{
-            background-color: {input_bg} !important;
-            color: var(--magi-text) !important;
-            border-color: var(--magi-border) !important;
-            border-radius: 2px !important;
-        }}
+        .magi-sidebar-brand {{ padding: 10px 12px; margin-bottom: 10px; background: var(--magi-panel); border: 1px solid var(--magi-border); border-left: 3px solid var(--magi-copper); }}
+        .magi-sidebar-title {{ font-family: var(--magi-font); font-weight: 800; letter-spacing: 0.18em; color: var(--magi-copper); font-size: 1.05rem; }}
+        .magi-sidebar-meta {{ font-family: var(--magi-font); font-size: 0.72rem; color: var(--magi-muted); margin-top: 2px; }}
 
-        .stButton > button,
-        .stDownloadButton > button,
-        [data-testid="stBaseButton-secondary"],
-        [data-testid="stBaseButton-headerNoPadding"] {{
-            background-color: {btn_bg} !important;
-            color: {btn_fg} !important;
-            border: 1px solid var(--magi-border) !important;
-            border-radius: 2px !important;
-            font-family: var(--magi-font) !important;
-            font-weight: 600 !important;
-            opacity: 1 !important;
-        }}
+        .magi-triada-strip {{ background: var(--magi-panel-alt); border: 1px solid var(--magi-border); padding: 12px 14px; margin: 6px 0 14px; }}
+        .magi-triada-strip svg {{ width: 100% !important; max-width: 680px !important; height: auto !important; }}
 
-        .stButton > button:hover,
-        .stDownloadButton > button:hover {{
-            border-color: var(--magi-copper) !important;
-            color: var(--magi-copper) !important;
-        }}
-
-        .stButton > button[kind="primary"],
-        .stDownloadButton > button[kind="primary"],
-        [data-testid="stBaseButton-primary"] {{
-            background-color: var(--magi-copper) !important;
-            color: #07090c !important;
-            border-color: var(--magi-copper) !important;
-            font-weight: 700 !important;
-        }}
-
-        .magi-topbar {{
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 12px;
-            padding: 10px 16px;
-            margin-bottom: 14px;
-            background: var(--magi-panel);
-            border: 1px solid var(--magi-border);
-            border-left: 4px solid var(--magi-copper);
-        }}
-
-        .magi-topbar-name {{
-            font-family: var(--magi-font);
-            font-weight: 800;
-            letter-spacing: 0.16em;
-            color: var(--magi-copper);
-            font-size: 0.94rem;
-        }}
-
-        .magi-topbar-tag {{
-            font-family: var(--magi-font);
-            color: var(--magi-muted);
-            font-size: 0.76rem;
-            letter-spacing: 0.08em;
-            margin-left: 8px;
-        }}
-
-        .magi-pill {{
-            font-family: var(--magi-font);
-            font-size: 0.72rem;
-            font-weight: 700;
-            padding: 3px 10px;
-            border: 1px solid currentColor;
-            white-space: nowrap;
-        }}
-
-        .magi-pill-ok {{
-            color: var(--magi-ok);
-            background: rgba(47, 158, 122, 0.12);
-        }}
-
-        .magi-pill-amber {{
-            color: var(--magi-copper);
-            background: rgba(200, 109, 40, 0.14);
-        }}
-
-        .magi-login-banner, .magi-empty-box {{
-            background: var(--magi-panel);
-            border: 1px solid var(--magi-border);
-            border-top: 3px solid var(--magi-copper);
-            padding: 16px 18px;
-            margin: 10px 0 14px;
-        }}
-
-        .magi-login-title, .magi-empty-title {{
-            font-family: var(--magi-font);
-            font-weight: 800;
-            letter-spacing: 0.14em;
-            color: var(--magi-copper);
-            font-size: 1.15rem;
-            margin-bottom: 4px;
-        }}
-
-        .magi-login-sub, .magi-empty-sub {{
-            color: var(--magi-muted);
-            font-size: 0.86rem;
-            line-height: 1.45;
-        }}
-
-        .magi-sidebar-brand {{
-            padding: 10px 12px;
-            margin-bottom: 10px;
-            background: var(--magi-panel);
-            border: 1px solid var(--magi-border);
-            border-left: 3px solid var(--magi-copper);
-        }}
-
-        .magi-sidebar-title {{
-            font-family: var(--magi-font);
-            font-weight: 800;
-            letter-spacing: 0.18em;
-            color: var(--magi-copper);
-            font-size: 1.05rem;
-        }}
-
-        .magi-sidebar-meta {{
-            font-family: var(--magi-font);
-            font-size: 0.72rem;
-            color: var(--magi-muted);
-            margin-top: 2px;
-        }}
-
-        .magi-triada-strip {{
-            background: var(--magi-panel-alt);
-            border: 1px solid var(--magi-border);
-            padding: 12px 14px;
-            margin: 6px 0 14px;
-        }}
-
-        .magi-triada-strip svg {{
-            width: 100% !important;
-            max-width: 680px !important;
-            height: auto !important;
-        }}
-
-        .magi-nodos-grid {{
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-            gap: 8px;
-            margin: 10px 0 4px;
-        }}
-
-        .magi-nodo-card {{
-            background: var(--magi-panel-alt);
-            border: 1px solid var(--magi-border);
-            padding: 8px 12px;
-            font-family: var(--magi-font);
-        }}
-
+        .magi-nodos-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin: 10px 0 4px; }}
+        .magi-nodo-card {{ background: var(--magi-panel-alt); border: 1px solid var(--magi-border); padding: 8px 12px; font-family: var(--magi-font); }}
         .magi-nodo-card.is-ok {{ border-color: var(--magi-ok); }}
         .magi-nodo-card.is-err {{ border-color: var(--magi-err); }}
         .magi-nodo-card.is-busy {{ border-color: var(--magi-copper); }}
-
-        .magi-nodo-name {{
-            font-size: 0.7rem;
-            letter-spacing: 0.08em;
-            color: var(--magi-muted);
-        }}
-
-        .magi-nodo-val {{
-            font-size: 0.85rem;
-            font-weight: 700;
-            color: var(--magi-text);
-            margin-top: 2px;
-        }}
+        .magi-nodo-name {{ font-size: 0.7rem; letter-spacing: 0.08em; color: var(--magi-muted); }}
+        .magi-nodo-val {{ font-size: 0.85rem; font-weight: 700; color: var(--magi-text); margin-top: 2px; }}
 
         @media (max-width: 640px) {{
-            .main .block-container {{
-                padding-left: 12px !important;
-                padding-right: 12px !important;
-                padding-top: 3.4rem !important;
-            }}
-
-            [data-testid="stChatMessage"] {{
-                padding: 12px 14px !important;
-                gap: 10px !important;
-            }}
-
-            [data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] {{
-                padding-left: 2px !important;
-                padding-right: 4px !important;
-            }}
-
-            .magi-triada-strip {{
-                padding: 8px 8px !important;
-            }}
-
-            .magi-topbar {{
-                padding: 10px 12px !important;
-            }}
+            .main .block-container {{ padding-left: 12px !important; padding-right: 12px !important; padding-top: 3.4rem !important; }}
+            [data-testid="stChatMessage"] {{ padding: 12px 14px !important; gap: 10px !important; }}
+            [data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] {{ padding-left: 2px !important; padding-right: 4px !important; }}
+            .magi-triada-strip {{ padding: 8px 8px !important; }}
+            .magi-topbar {{ padding: 10px 12px !important; }}
         }}
         </style>
         """,
@@ -456,11 +211,9 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
 
 
 def render_login_banner() -> None:
-    logo_estados = {"BALTHASAR": "⏳", "CASPER": "⏳", "MELCHIOR": "⏳"}
-    logo_svg = render_triada_svg(logo_estados, compacta=True, animada=True, modo_logo=True)
+    logo_svg = render_triada_svg({"BALTHASAR": "⏳", "CASPER": "⏳", "MELCHIOR": "⏳"}, compacta=True, animada=True, modo_logo=True)
     st.markdown(
-        '<div class="magi-login-banner">'
-        '<div class="magi-login-title">MAGI // SYSTEM</div>'
+        '<div class="magi-login-banner"><div class="magi-login-title">MAGI // SYSTEM</div>'
         '<div class="magi-login-sub" style="margin-bottom:8px;">FILE:MAGI_SYS · PRIORITY:AAA</div>'
         f'{logo_svg}</div>',
         unsafe_allow_html=True,
@@ -469,22 +222,19 @@ def render_login_banner() -> None:
 
 def render_sidebar_brand(usuario: str, es_admin: bool) -> None:
     rol = "ADMIN" if es_admin else "OPERADOR"
-    u_esc = html.escape(str(usuario or "").upper())
     st.markdown(
         f'<div class="magi-sidebar-brand"><div class="magi-sidebar-title">MAGI</div>'
-        f'<div class="magi-sidebar-meta">{u_esc} // {rol}</div></div>',
+        f'<div class="magi-sidebar-meta">{html.escape(str(usuario or "").upper())} // {rol}</div></div>',
         unsafe_allow_html=True,
     )
 
 
 def render_topbar(modo: str, usar_web: bool, tema: str) -> None:
-    m_esc = html.escape(str(modo or "Directo").upper())
     web_txt = "WEB: ON" if usar_web else "WEB: OFF"
     web_cls = "magi-pill-ok" if usar_web else "magi-pill-amber"
-    t_esc = html.escape(str(tema or "oscuro").upper())
     st.markdown(
         f'<div class="magi-topbar"><div><span class="magi-topbar-name">MAGI</span>'
-        f'<span class="magi-topbar-tag">{m_esc} · {t_esc}</span></div>'
+        f'<span class="magi-topbar-tag">{html.escape(str(modo or "Directo").upper())} · {html.escape(str(tema or "oscuro").upper())}</span></div>'
         f'<span class="magi-pill {web_cls}">{web_txt}</span></div>',
         unsafe_allow_html=True,
     )
@@ -507,17 +257,8 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
     texto_defecto = "#0b1118" if claro else "#090d12"
     marco_bg = "#f8fafc" if claro else "#050608"
 
-    fill_por_estado = {
-        "ok": "#1f8a6b" if claro else "#2f9e7a",
-        "err": "#c95b6c" if claro else "#a94a5a",
-        "busy": "#3b8ea5" if claro else "#4d88a8",
-    }
-
-    texto_por_estado = {
-        "ok": "#081410" if claro else "#07110d",
-        "err": "#19070a" if claro else "#140608",
-        "busy": texto_defecto,
-    }
+    fill_por_estado = {"ok": "#1f8a6b" if claro else "#2f9e7a", "err": "#c95b6c" if claro else "#a94a5a", "busy": "#3b8ea5" if claro else "#4d88a8"}
+    texto_por_estado = {"ok": "#081410" if claro else "#07110d", "err": "#19070a" if claro else "#140608", "busy": texto_defecto}
 
     poly_balthasar = "226,24 454,24 454,190 376,244 304,244 226,190"
     poly_casper = "36,254 244,254 244,394 36,394"
@@ -527,10 +268,7 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
     c_kind = "busy" if modo_logo else _clasificar_estado(est.get("CASPER", "⏳"))
     m_kind = "busy" if modo_logo else _clasificar_estado(est.get("MELCHIOR", "⏳"))
 
-    b_busy = bool(animada and b_kind == "busy")
-    c_busy = bool(animada and c_kind == "busy")
-    m_busy = bool(animada and m_kind == "busy")
-
+    b_busy, c_busy, m_busy = (animada and b_kind == "busy"), (animada and c_kind == "busy"), (animada and m_kind == "busy")
     enlace_izq_activo = b_busy or c_busy
     enlace_der_activo = b_busy or m_busy
     enlace_centro_activo = c_busy or m_busy
@@ -539,23 +277,17 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
     badge_txt = "審議中" if (b_busy or c_busy or m_busy or auditando) else "完了"
     alto = 296 if (compacta or modo_logo) else 348
 
-    enlace_izq = "M 304 244 L 244 268"
-    enlace_der = "M 376 244 L 436 268"
-    enlace_centro = "M 244 334 L 436 334"
+    enlace_izq, enlace_der, enlace_centro = "M 304 244 L 244 268", "M 376 244 L 436 268", "M 244 334 L 436 334"
 
     def _latido_bus(ruta: str, activo: bool, x1: float, y1: float, x2: float, y2: float, delay_s: float) -> str:
         if not activo:
             return ""
         delay_style = f"animation-delay:{delay_s:.2f}s;"
-        mx = (x1 + x2) / 2.0
-        my = (y1 + y2) / 2.0
+        mx, my = (x1 + x2) / 2.0, (y1 + y2) / 2.0
         return (
-            f'<path d="{ruta}" stroke="#ffd180" stroke-linecap="round" fill="none" '
-            f'class="magi-volt-bus" style="{delay_style}"/>'
-            f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" '
-            f'stroke="#ffe4a8" stroke-width="4.5" stroke-linecap="round" opacity="0.55"/>'
-            f'<circle cx="{mx:.1f}" cy="{my:.1f}" r="5.5" fill="#fff0c2" '
-            f'class="magi-volt-core" style="{delay_style}"/>'
+            f'<path d="{ruta}" stroke="#ffd180" stroke-linecap="round" fill="none" class="magi-volt-bus" style="{delay_style}"/>'
+            f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" stroke="#ffe4a8" stroke-width="4.5" stroke-linecap="round" opacity="0.55"/>'
+            f'<circle cx="{mx:.1f}" cy="{my:.1f}" r="5.5" fill="#fff0c2" class="magi-volt-core" style="{delay_style}"/>'
         )
 
     rails_svg = (
@@ -603,32 +335,21 @@ def render_triada_svg(estados: dict, compacta: bool = False, animada: bool = Fal
     return (
         f'<div style="display:flex;justify-content:center;width:100%;background:{marco_bg};padding:6px 4px;">'
         f'<svg viewBox="0 0 680 416" width="680" height="{alto}" style="width:100%;max-width:680px;height:auto;overflow:visible;">'
-        f'{rails_svg}{meta_izq_svg}{meta_der_svg}{bloques_svg}'
-        f'</svg></div>'
+        f'{rails_svg}{meta_izq_svg}{meta_der_svg}{bloques_svg}</svg></div>'
     )
 
 
 def render_panel_nodos(estados: dict) -> str:
     est = estados or {}
     orden = [k for k in ("MELCHIOR", "BALTHASAR", "CASPER", "WEB", "NAOKO") if k in est] or ["MELCHIOR", "BALTHASAR", "CASPER"]
-
-    etiquetas = {
-        "MELCHIOR": "MELCHIOR-1",
-        "BALTHASAR": "BALTHASAR-2",
-        "CASPER": "CASPER-3",
-    }
-
+    etiquetas = {"MELCHIOR": "MELCHIOR-1", "BALTHASAR": "BALTHASAR-2", "CASPER": "CASPER-3"}
     cards = "".join(
         f'<div class="magi-nodo-card is-{_clasificar_estado(str(est.get(k, "⏳")))}">'
         f'<div class="magi-nodo-name">{html.escape(etiquetas.get(k, k))}</div>'
         f'<div class="magi-nodo-val">{html.escape(str(est.get(k, "⏳")))}</div></div>'
         for k in orden
     )
-
     hay_busy = any(_clasificar_estado(str(est.get(n, "⏳"))) == "busy" for n in ("MELCHIOR", "BALTHASAR", "CASPER") if n in est)
     auditando = "auditando" in str(est.get("NAOKO", "")).lower()
     svg = render_triada_svg(est, compacta=False, animada=(hay_busy or auditando))
-    return (
-        '<div class="magi-empty-box" style="padding:12px 14px;margin:4px 0 12px;">'
-        f'{svg}<div class="magi-nodos-grid">{cards}</div></div>'
-    )
+    return f'<div class="magi-empty-box" style="padding:12px 14px;margin:4px 0 12px;">{svg}<div class="magi-nodos-grid">{cards}</div></div>'
