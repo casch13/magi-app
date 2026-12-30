@@ -40,7 +40,7 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
     st.markdown(
         f"""
         <style>
-        @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600;700&family=JetBrains+Mono:wght@500;700;800&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600;700&family=JetBrains Mono:wght@500;700;800&display=swap');
 
         :root {{
             --magi-bg: {bg_base};
@@ -84,13 +84,21 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             display: none !important;
         }}
 
-        [data-testid="stHeader"] {{ background: transparent !important; z-index: 90 !important; }}
+        [data-testid="stHeader"] {{
+            background: transparent !important;
+            z-index: 90 !important;
+            left: 0 !important;
+            right: 0 !important;
+        }}
 
         [data-testid="stSidebarCollapseButton"],
-        [data-testid="stSidebarCollapseButton"] button,
+        [data-testid="stSidebarCollapseButton"] > button,
         [data-testid="collapsedControl"],
-        [data-testid="collapsedControl"] button {{
-            display: flex !important;
+        [data-testid="collapsedControl"] > button,
+        [data-testid="stAppViewContainer"] > section[data-testid="stSidebar"] + div [data-testid="stHeader"] button {{
+            display: inline-flex !important;
+            align-items: center !important;
+            justify-content: center !important;
             visibility: visible !important;
             opacity: 1 !important;
             pointer-events: auto !important;
@@ -98,7 +106,17 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             background-color: var(--magi-panel) !important;
             border: 1px solid var(--magi-border) !important;
             border-radius: 4px !important;
-            z-index: 100 !important;
+            min-width: 2.2rem !important;
+            min-height: 2.2rem !important;
+            z-index: 120 !important;
+        }}
+
+        @media (max-width: 768px) {{
+            [data-testid="collapsedControl"] {{
+                position: fixed !important;
+                top: 0.65rem !important;
+                left: 0.65rem !important;
+            }}
         }}
 
         .stApp,
