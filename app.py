@@ -2051,46 +2051,6 @@ def mostrar_registro(turno):
 # --- Chat principal ---
 chat_act = st.session_state.chats[st.session_state.chat_actual]
 tema_magi.render_topbar(modo_profundidad, usar_web, st.session_state.tema)
-
-with st.expander("☰ Menú rápido (historial, vistas y sync)", expanded=False):
-    cols_nav = st.columns(3 if es_admin else 2, gap="small")
-    if cols_nav[0].button("Chat", use_container_width=True, key="mob_chat"):
-        st.session_state.vista_actual = "chat"
-        _borrar_param("vista")
-        st.rerun()
-    if cols_nav[1].button("Perfil", use_container_width=True, key="mob_perfil"):
-        st.session_state.vista_actual = "perfil"
-        _guardar_param("vista", "perfil")
-        st.rerun()
-    if es_admin and cols_nav[2].button("Admin", use_container_width=True, key="mob_admin"):
-        st.session_state.vista_actual = "admin"
-        st.session_state.pop("admin_cache", None)
-        _guardar_param("vista", "admin")
-        st.rerun()
-    c_sync, c_new = st.columns(2, gap="small")
-    if c_sync.button("Sync", use_container_width=True, key="mob_sync"):
-        inicializar_chats_usuario(usuario)
-        st.toast("Sincronizado", icon="✅")
-        st.rerun()
-    if c_new.button("Nueva consulta", type="primary", use_container_width=True, key="mob_new"):
-        nid = str(uuid.uuid4())
-        st.session_state.chats[nid] = {
-            "titulo": "Nueva conversación",
-            "fecha": hora_actual(),
-            "actualizado_ts": time.time(),
-            "mensajes": [],
-        }
-        st.session_state.chat_actual = nid
-        st.session_state.vista_actual = "chat"
-        _borrar_param("vista")
-        st.rerun()
-    for cid, dat in list(st.session_state.chats.items())[::-1][:8]:
-        if st.button(f"💬 {dat['titulo']}", key=f"mob_sel_{cid}", use_container_width=True):
-            st.session_state.chat_actual = cid
-            st.session_state.vista_actual = "chat"
-            _borrar_param("vista")
-            st.rerun()
-
 if not chat_act["mensajes"]:
     tema_magi.render_empty_chat()
 
