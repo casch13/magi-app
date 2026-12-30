@@ -71,6 +71,7 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
         .magi-volt-bus {{ animation: magiVoltBeat 1.15s ease-in-out infinite; }}
         .magi-volt-core {{ transform-box: fill-box; transform-origin: center; animation: magiCoreBeat 1.15s ease-in-out infinite; }}
 
+        /* Ocultar únicamente artefactos de Cloud / GitHub sin bloquear el header ni el sidebar */
         [data-testid="stToolbar"],
         [data-testid="stDecoration"],
         [data-testid="stStatusWidget"],
@@ -84,9 +85,10 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             display: none !important;
         }}
 
+        /* Header transparente pero siempre clicable para reabrir el sidebar en móvil y escritorio */
         [data-testid="stHeader"] {{
             background: transparent !important;
-            z-index: 90 !important;
+            z-index: 100 !important;
             left: 0 !important;
             right: 0 !important;
         }}
@@ -95,7 +97,7 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
         [data-testid="stSidebarCollapseButton"] > button,
         [data-testid="collapsedControl"],
         [data-testid="collapsedControl"] > button,
-        [data-testid="stAppViewContainer"] > section[data-testid="stSidebar"] + div [data-testid="stHeader"] button {{
+        [data-testid="stSidebar"] [data-testid="stSidebarCollapseButton"] button {{
             display: inline-flex !important;
             align-items: center !important;
             justify-content: center !important;
@@ -106,17 +108,14 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             background-color: var(--magi-panel) !important;
             border: 1px solid var(--magi-border) !important;
             border-radius: 4px !important;
-            min-width: 2.2rem !important;
-            min-height: 2.2rem !important;
-            z-index: 120 !important;
+            min-width: 2.25rem !important;
+            min-height: 2.25rem !important;
+            z-index: 130 !important;
         }}
 
-        @media (max-width: 768px) {{
-            [data-testid="collapsedControl"] {{
-                position: fixed !important;
-                top: 0.65rem !important;
-                left: 0.65rem !important;
-            }}
+        [data-testid="collapsedControl"] {{
+            margin-top: 0.35rem !important;
+            margin-left: 0.35rem !important;
         }}
 
         .stApp,
@@ -136,6 +135,7 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             background-color: var(--magi-sidebar) !important;
             color: var(--magi-text) !important;
             border-right: 1px solid var(--magi-border) !important;
+            z-index: 120 !important;
         }}
         [data-testid="stSidebar"] label, [data-testid="stSidebar"] .stMarkdown, [data-testid="stSidebar"] .stCaption {{
             color: var(--magi-text) !important;
@@ -215,8 +215,18 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
         .magi-nodo-name {{ font-size: 0.7rem; letter-spacing: 0.08em; color: var(--magi-muted); }}
         .magi-nodo-val {{ font-size: 0.85rem; font-weight: 700; color: var(--magi-text); margin-top: 2px; }}
 
-        @media (max-width: 640px) {{
-            .main .block-container {{ padding-left: 12px !important; padding-right: 12px !important; padding-top: 3.4rem !important; }}
+        @media (max-width: 768px) {{
+            .main .block-container {{
+                padding-left: 12px !important;
+                padding-right: 12px !important;
+                padding-top: 3.6rem !important;
+            }}
+            [data-testid="collapsedControl"] {{
+                position: fixed !important;
+                top: 0.6rem !important;
+                left: 0.6rem !important;
+                margin: 0 !important;
+            }}
             [data-testid="stChatMessage"] {{ padding: 12px 14px !important; gap: 10px !important; }}
             [data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] {{ padding-left: 2px !important; padding-right: 4px !important; }}
             .magi-triada-strip {{ padding: 8px 8px !important; }}
