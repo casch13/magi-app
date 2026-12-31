@@ -640,7 +640,7 @@ def _extraer_texto_url(url):
                     raw_bytes = b"".join(partes)
                     texto_html = raw_bytes.decode(r.encoding or "utf-8", errors="replace")
                     raw = re.sub(
-                        r"(?is)<(script|style|nav|footer|header|noscript|aside)[^>]*>.*?</\\1>",
+                        r"(?is)<(script|style|nav|footer|header|noscript|aside)[^>]*>.*?</\1>",
                         " ",
                         texto_html[:250_000],
                     )
