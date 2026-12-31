@@ -33,7 +33,7 @@ def _colapsar_sidebar_en_movil() -> None:
                 const sidebar = doc.querySelector('[data-testid="stSidebar"]');
                 const isExpanded = sidebar && sidebar.getAttribute('aria-expanded') === 'true';
                 const closeBtn = doc.querySelector(
-                    '[data-testid="stSidebarCollapseButton"] button, [data-testid="stSidebar"] button[aria-label*="Close"], [data-testid="stSidebar"] button[title*="Close"]'
+                    '[data-testid="stSidebarCollapseButton"] button, [data-testid="stSidebarCollapseButton"], [data-testid="stSidebar"] button[aria-label*="Close"], [data-testid="stSidebar"] button[title*="Close"]'
                 );
                 if (isExpanded && closeBtn) {
                     closeBtn.click();
@@ -42,39 +42,6 @@ def _colapsar_sidebar_en_movil() -> None:
                     clearInterval(iv);
                 }
             }, 150);
-        })();
-        </script>
-        """,
-        height=0,
-    )
-
-
-def _asegurar_borde_toggle_sidebar() -> None:
-    """Marca el botón de expandir el sidebar si su data-testid varía entre versiones de Streamlit."""
-    components.html(
-        """
-        <script>
-        (function() {
-            const doc = window.parent ? window.parent.document : document;
-            let tries = 0;
-            const iv = setInterval(() => {
-                tries += 1;
-                const candidates = doc.querySelectorAll(
-                    '[data-testid="stHeader"] button, [data-testid="stHeader"] a, [data-testid="collapsedControl"] button, [data-testid="stSidebarCollapsedControl"] button'
-                );
-                let marked = false;
-                candidates.forEach((el) => {
-                    const label = ((el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('title') || '')).toLowerCase();
-                    const hasSvg = !!el.querySelector('svg');
-                    if (hasSvg && (label.includes('sidebar') || label.includes('expand') || label.includes('open') || el.closest('[data-testid="collapsedControl"], [data-testid="stSidebarCollapsedControl"]'))) {
-                        el.setAttribute('data-magi-toggle', 'expand');
-                        marked = true;
-                    }
-                });
-                if (marked || tries >= 20) {
-                    clearInterval(iv);
-                }
-            }, 200);
         })();
         </script>
         """,
@@ -165,7 +132,7 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             right: 0 !important;
         }}
 
-        /* Contenedores del toggle: sin borde doble */
+        /* Contenedor y botón real de expandir/colapsar sidebar (en Streamlit 1.40+ puede ser <div>) */
         [data-testid="stExpandSidebarButton"],
         [data-testid="stSidebarCollapseButton"],
         [data-testid="collapsedControl"],
@@ -176,35 +143,47 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             visibility: visible !important;
             opacity: 1 !important;
             pointer-events: auto !important;
-            background: transparent !important;
-            border: none !important;
-            box-shadow: none !important;
-            padding: 0 !important;
-            z-index: 130 !important;
-        }}
-
-        /* Botón real (abrir >> y cerrar <<): recuadro cobre uniforme */
-        [data-testid="stExpandSidebarButton"] :is(button, a),
-        [data-testid="stSidebarCollapseButton"] :is(button, a),
-        [data-testid="collapsedControl"] :is(button, a),
-        [data-testid="stSidebarCollapsedControl"] :is(button, a),
-        [data-testid="stHeader"] [data-testid="stBaseButton-headerNoPadding"],
-        [data-magi-toggle="expand"] {{
-            display: inline-flex !important;
-            align-items: center !important;
-            justify-content: center !important;
-            visibility: visible !important;
-            opacity: 1 !important;
-            pointer-events: auto !important;
             color: var(--magi-copper) !important;
             background-color: var(--magi-panel) !important;
             border: 1px solid var(--magi-border) !important;
-            outline: 1px solid var(--magi-border) !important;
-            outline-offset: -1px !important;
+            border-radius: 4px !important;
+            min-width: 2.25rem !important;
+            min-height: 2.25rem !important;
+            padding: 0 6px !important;
+            box-sizing: border-box !important;
+            overflow: visible !important;
+            z-index: 130 !important;
+        }}
+
+        /* Si dentro hay un <button> o <a> real, quitamos el borde duplicado del wrapper */
+        [data-testid="stExpandSidebarButton"]:has(> :is(button, a)),
+        [data-testid="stSidebarCollapseButton"]:has(> :is(button, a)),
+        [data-testid="collapsedControl"]:has(> :is(button, a)),
+        [data-testid="stSidebarCollapsedControl"]:has(> :is(button, a)) {{
+            background: transparent !important;
+            border: none !important;
+            padding: 0 !important;
+        }}
+
+        [data-testid="stExpandSidebarButton"] > :is(button, a),
+        [data-testid="stSidebarCollapseButton"] > :is(button, a),
+        [data-testid="collapsedControl"] > :is(button, a),
+        [data-testid="stSidebarCollapsedControl"] > :is(button, a) {{
+            display: inline-flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            color: var(--magi-copper) !important;
+            background-color: var(--magi-panel) !important;
+            border: 1px solid var(--magi-border) !important;
             border-radius: 4px !important;
             min-width: 2.25rem !important;
             min-height: 2.25rem !important;
             box-sizing: border-box !important;
+        }}
+
+        [data-testid="stExpandSidebarButton"] [data-testid="stIconMaterial"],
+        [data-testid="stSidebarCollapseButton"] [data-testid="stIconMaterial"] {{
+            color: var(--magi-copper) !important;
         }}
 
         [data-testid="collapsedControl"],
@@ -333,7 +312,6 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
         unsafe_allow_html=True,
     )
     _colapsar_sidebar_en_movil()
-    _asegurar_borde_toggle_sidebar()
 
 
 def render_login_banner() -> None:
