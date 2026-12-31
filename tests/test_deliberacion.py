@@ -25,6 +25,18 @@ class TestDeliberacion(unittest.TestCase):
         compile(SOURCE, str(APP), "exec")
         compile(TEMA.read_text(encoding="utf-8"), str(TEMA), "exec")
 
+    def test_admin_no_carga_historiales_personales(self):
+        inicio = SOURCE.index("def mostrar_panel_admin(")
+        fin = SOURCE.find("\n\ndef ", inicio + 1)
+        bloque = SOURCE[inicio:fin if fin >= 0 else len(SOURCE)]
+        self.assertNotIn("cargar_historial_github", bloque)
+        self.assertIn("telemetría agregada", bloque)
+
+    def test_openai_usa_timeout_http_sin_future_redundante(self):
+        self.assertNotIn("_ejecutar_con_timeout_real", SOURCE)
+        self.assertIn("max_retries=0", SOURCE)
+        self.assertIn("timeout=t_lim", SOURCE)
+
     def test_sin_imports_rotos_en_tema(self):
         tree = ast.parse(TEMA.read_text(encoding="utf-8"))
         imported = [
