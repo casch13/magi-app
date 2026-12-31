@@ -114,9 +114,9 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             z-index: 130 !important;
         }}
 
-        [data-testid="stExpandSidebarButton"] > button,
-        [data-testid="stSidebarCollapseButton"] > button,
-        [data-testid="collapsedControl"] > button {{
+        [data-testid="stExpandSidebarButton"] button,
+        [data-testid="stSidebarCollapseButton"] button,
+        [data-testid="collapsedControl"] button {{
             display: inline-flex !important;
             align-items: center !important;
             justify-content: center !important;
