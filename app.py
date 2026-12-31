@@ -34,7 +34,7 @@ try:
 except Exception:
     TZ_LOCAL = None
 
-st.set_page_config(page_title="MAGI", page_icon="⚖️", layout="wide")
+st.set_page_config(     page_title="MAGI",     page_icon="⚖️",     layout="wide",     initial_sidebar_state="expanded", )
 
 REPO_HISTORIAL = "casch13/magi-historial"
 ARCHIVO_USO = "uso_sistema.json"
