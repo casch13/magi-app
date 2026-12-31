@@ -71,8 +71,9 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
         .magi-volt-bus {{ animation: magiVoltBeat 1.15s ease-in-out infinite; }}
         .magi-volt-core {{ transform-box: fill-box; transform-origin: center; animation: magiCoreBeat 1.15s ease-in-out infinite; }}
 
-        /* Ocultar únicamente artefactos de Cloud / GitHub sin bloquear el header ni el sidebar */
-        [data-testid="stToolbar"],
+        /* Ocultar solo los botones de Cloud/GitHub sin ocultar el botón de abrir el sidebar */
+        #MainMenu,
+        [data-testid="stToolbarActions"],
         [data-testid="stDecoration"],
         [data-testid="stStatusWidget"],
         [data-testid="manage-app-button"],
@@ -85,6 +86,10 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             display: none !important;
         }}
 
+        [data-testid="stToolbar"] {{
+            background: transparent !important;
+        }}
+
         /* Header transparente pero siempre clicable para reabrir el sidebar en móvil y escritorio */
         [data-testid="stHeader"] {{
             background: transparent !important;
@@ -93,6 +98,8 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             right: 0 !important;
         }}
 
+        [data-testid="stExpandSidebarButton"],
+        [data-testid="stExpandSidebarButton"] > button,
         [data-testid="stSidebarCollapseButton"],
         [data-testid="stSidebarCollapseButton"] > button,
         [data-testid="collapsedControl"],
