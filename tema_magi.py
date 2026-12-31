@@ -1,5 +1,6 @@
 import html
 import streamlit as st
+import streamlit.components.v1 as components
 
 
 def _es_claro(tema: str | None) -> bool:
@@ -13,6 +14,39 @@ def _clasificar_estado(estado: str) -> str:
     if "❌" in s or "err" in s or "timeout" in s or "error" in s or "fallo" in s:
         return "err"
     return "busy"
+
+
+def _colapsar_sidebar_en_movil() -> None:
+    """En pantallas móviles (<= 768px), colapsa el sidebar una sola vez al entrar."""
+    if st.session_state.get("_magi_mobile_sidebar_init"):
+        return
+    st.session_state["_magi_mobile_sidebar_init"] = True
+    components.html(
+        """
+        <script>
+        (function() {
+            if (window.innerWidth > 768) return;
+            const doc = window.parent ? window.parent.document : document;
+            let tries = 0;
+            const iv = setInterval(() => {
+                tries += 1;
+                const sidebar = doc.querySelector('[data-testid="stSidebar"]');
+                const isExpanded = sidebar && sidebar.getAttribute('aria-expanded') === 'true';
+                const closeBtn = doc.querySelector(
+                    '[data-testid="stSidebarCollapseButton"] button, [data-testid="stSidebar"] button[aria-label*="Close"], [data-testid="stSidebar"] button[title*="Close"]'
+                );
+                if (isExpanded && closeBtn) {
+                    closeBtn.click();
+                    clearInterval(iv);
+                } else if (tries >= 20) {
+                    clearInterval(iv);
+                }
+            }, 150);
+        })();
+        </script>
+        """,
+        height=0,
+    )
 
 
 def aplicar_tema_magi(tema: str = "oscuro") -> None:
@@ -98,9 +132,11 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             right: 0 !important;
         }}
 
+        /* Contenedores del toggle: sin borde doble */
         [data-testid="stExpandSidebarButton"],
         [data-testid="stSidebarCollapseButton"],
-        [data-testid="collapsedControl"] {{
+        [data-testid="collapsedControl"],
+        [data-testid="stSidebarCollapsedControl"] {{
             display: inline-flex !important;
             align-items: center !important;
             justify-content: center !important;
@@ -114,9 +150,13 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             z-index: 130 !important;
         }}
 
+        /* Botón real (abrir >> y cerrar <<): recuadro cobre uniforme */
         [data-testid="stExpandSidebarButton"] button,
         [data-testid="stSidebarCollapseButton"] button,
-        [data-testid="collapsedControl"] button {{
+        [data-testid="collapsedControl"] button,
+        [data-testid="collapsedControl"] a,
+        [data-testid="stSidebarCollapsedControl"] button,
+        [data-testid="stSidebarCollapsedControl"] a {{
             display: inline-flex !important;
             align-items: center !important;
             justify-content: center !important;
@@ -129,9 +169,11 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             border-radius: 4px !important;
             min-width: 2.25rem !important;
             min-height: 2.25rem !important;
+            box-sizing: border-box !important;
         }}
 
-        [data-testid="collapsedControl"] {{
+        [data-testid="collapsedControl"],
+        [data-testid="stSidebarCollapsedControl"] {{
             margin-top: 0.35rem !important;
             margin-left: 0.35rem !important;
         }}
@@ -239,7 +281,8 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
                 padding-right: 12px !important;
                 padding-top: 3.6rem !important;
             }}
-            [data-testid="collapsedControl"] {{
+            [data-testid="collapsedControl"],
+            [data-testid="stSidebarCollapsedControl"] {{
                 position: fixed !important;
                 top: 0.6rem !important;
                 left: 0.6rem !important;
@@ -254,6 +297,7 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
         """,
         unsafe_allow_html=True,
     )
+    _colapsar_sidebar_en_movil()
 
 
 def render_login_banner() -> None:
