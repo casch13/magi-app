@@ -69,8 +69,9 @@ MAX_TOKENS_AMPLIADO = 3200
 
 MODELOS_NAOKO = ("gemini-3.5-flash-lite",)
 MODELOS_NAOKO_GROQ = ("openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b")
-TIMEOUT_NAOKO_GEMINI_MS = 16_000
-TIMEOUT_NAOKO_GROQ_S = 18.0
+TIMEOUT_NAOKO_GEMINI_MS = 18_000
+TIMEOUT_NAOKO_GROQ_S = 8.0
+PRESUPUESTO_NAOKO_S = 42.0
 MAX_TOKENS_NAOKO_DIRECTO = 1800
 MAX_TOKENS_NAOKO_AMPLIADO = 5200
 
@@ -127,7 +128,9 @@ def _sanitizar_pii(texto):
     patrones = [
         (r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b", "[EMAIL]"),
         (r"\b\d{1,2}\.?\d{3}\.?\d{3}-[\dkK]\b", "[RUT]"),
-        (r"\b(?:\+?\d{1,3}[\s-]?)?(?:\(?\d{2,4}\)?[\s-]?)?\d{3,4}[\s-]?\d{4}\b", "[TEL]"),
+        # Números telefónicos internacionales y formatos habituales de Chile;
+        # evita capturar fechas, años y cifras corrientes.
+        (r"(?<!\w)(?:\+\s?\d[\d\s().-]{6,20}\d|[2-9][\s-]?\d{4}[\s-]?\d{4}|\d{3}[\s.-]\d{3}[\s.-]\d{4})(?!\w)", "[TEL]"),
         (r"\b(?:\d{1,3}\.){3}\d{1,3}\b", "[IP]"),
         (r"\b(?:\d[ -]*?){13,19}\b", "[TARJETA]"),
     ]
@@ -136,6 +139,62 @@ def _sanitizar_pii(texto):
         out, n = re.subn(pat, etq, out)
         reemplazos += n
     return out, reemplazos
+
+
+def _sanitizar_historial(historial, habilitado=True):
+    """Devuelve una copia segura del historial; nunca modifica el chat local."""
+    if not habilitado:
+        return list(historial or []), 0
+    limpio, total = [], 0
+    for turno in historial or []:
+        copia = dict(turno)
+        for campo in ("pregunta", "veredicto"):
+            if campo in copia:
+                copia[campo], n = _sanitizar_pii(copia.get(campo, ""))
+                total += n
+        limpio.append(copia)
+    return limpio, total
+
+
+def _chats_sin_efimeros(chats):
+    """Copia persistible de chats: los turnos efímeros nunca salen a GitHub."""
+    salida = {}
+    for cid, chat in (chats or {}).items():
+        if not isinstance(chat, dict):
+            continue
+        copia = dict(chat)
+        copia["mensajes"] = [
+            dict(m) for m in (chat.get("mensajes") or [])
+            if isinstance(m, dict) and not m.get("efimero")
+        ]
+        salida[cid] = copia
+    return salida
+
+
+def _reincorporar_efimeros(chats_persistidos, chats_locales):
+    """Restaura en memoria los turnos efímeros después de sincronizar."""
+    salida = dict(chats_persistidos or {})
+    for cid, chat_local in (chats_locales or {}).items():
+        if not isinstance(chat_local, dict):
+            continue
+        efimeros = [
+            dict(m) for m in (chat_local.get("mensajes") or [])
+            if isinstance(m, dict) and m.get("efimero")
+        ]
+        if not efimeros:
+            continue
+        destino = dict(salida.get(cid) or chat_local)
+        mensajes = list(destino.get("mensajes") or [])
+        vistos = {_clave_turno(m) for m in mensajes}
+        for m in efimeros:
+            clave = _clave_turno(m)
+            if clave not in vistos:
+                mensajes.append(m)
+                vistos.add(clave)
+        mensajes.sort(key=lambda m: str(m.get("fecha_iso") or ""))
+        destino["mensajes"] = mensajes
+        salida[cid] = destino
+    return salida
 
 
 def _categorizar_error(msg):
@@ -222,9 +281,8 @@ def obtener_usuarios_secrets():
 
 
 def obtener_admins():
-    raw = st.secrets.get("ADMINS")
-    if not raw:
-        return {"admin"}
+    # Los privilegios elevados solo se conceden mediante configuración explícita.
+    raw = st.secrets.get("ADMINS", "")
     items = raw.split(",") if isinstance(raw, str) else raw
     return {str(x).strip().lower() for x in items if str(x).strip()}
 
@@ -232,18 +290,25 @@ def obtener_admins():
 def _clave_sesion():
     s = str(st.secrets.get("SESSION_SECRET", "")).strip()
     if s:
+        if len(s.encode("utf-8")) < 32:
+            raise RuntimeError("SESSION_SECRET debe tener al menos 32 bytes.")
         return s.encode("utf-8")
-    return hashlib.sha256(
-        (str(st.secrets.get("GITHUB_HISTORIAL_TOKEN", "")) + ":magi-session-v1").encode()
-    ).digest()
+    # Compatibilidad temporal: token GitHub de alta entropía como raíz alternativa.
+    gh = str(st.secrets.get("GITHUB_HISTORIAL_TOKEN", "")).strip()
+    if gh:
+        return hashlib.sha256((gh + ":magi-session-v2").encode()).digest()
+    raise RuntimeError("Configura SESSION_SECRET (mínimo 32 bytes) en Streamlit Secrets.")
 
 
 def _huella_password(u, g):
-    return hashlib.sha256(f"{u}:{g}".encode()).hexdigest()[:12]
+    return hashlib.sha256(f"{u}:{g}".encode()).hexdigest()
 
 
 def crear_token_sesion(u, g):
-    dias = max(1, int(st.secrets.get("SESSION_DAYS", DIAS_SESION_DEFAULT)))
+    try:
+        dias = max(1, int(st.secrets.get("SESSION_DAYS", DIAS_SESION_DEFAULT)))
+    except (TypeError, ValueError):
+        dias = DIAS_SESION_DEFAULT
     raw = json.dumps(
         {"u": u, "exp": int(time.time()) + dias * 86400, "p": _huella_password(u, str(g))},
         separators=(",", ":"),
@@ -300,11 +365,6 @@ def registrar_metrica(nom, ok, t):
     m["total"] += 1
     m["ok"] += int(bool(ok))
     m["suma_tiempo"] += float(t)
-
-
-def _ejecutar_con_timeout_real(fn, _timeout_s):
-    """Ejecuta directamente; el cliente HTTP del proveedor aplica el timeout real."""
-    return fn()
 
 
 def _limpiar_cooldowns_expirados(cd_map, ahora):
@@ -552,30 +612,40 @@ def _extraer_texto_url(url):
             headers={"User-Agent": UA_NAVEGADOR, "Accept": "text/html,application/xhtml+xml"},
             timeout=httpx.Timeout(TIMEOUT_EXTRACTO_WEB, connect=min(2.0, TIMEOUT_EXTRACTO_WEB)),
             follow_redirects=False,
+            trust_env=False,
         ) as client:
             for _ in range(5):
+                # Se valida cada salto; no se siguen redirecciones automáticamente.
                 if not _url_publica_segura(u):
                     return ""
-                r = client.get(u)
-                if r.status_code in (301, 302, 303, 307, 308):
-                    destino = r.headers.get("location")
-                    if not destino:
+                with client.stream("GET", u) as r:
+                    if r.status_code in (301, 302, 303, 307, 308):
+                        destino = r.headers.get("location")
+                        if not destino:
+                            return ""
+                        u = urljoin(str(r.url), destino)
+                        continue
+                    ctype = (r.headers.get("content-type") or "").lower()
+                    if r.status_code != 200 or ("text/html" not in ctype and "xhtml" not in ctype):
                         return ""
-                    u = urljoin(str(r.url), destino)
-                    continue
-                ctype = (r.headers.get("content-type") or "").lower()
-                if r.status_code != 200 or ("text/html" not in ctype and "xhtml" not in ctype):
-                    return ""
-                clen_raw = r.headers.get("content-length")
-                if clen_raw and clen_raw.isdigit() and int(clen_raw) > MAX_HTML_BYTES:
-                    return ""
-                raw = re.sub(
-                    r"(?is)<(script|style|nav|footer|header|noscript|aside)[^>]*>.*?</\1>",
-                    " ",
-                    r.text[:250_000],
-                )
-                txt = _limpiar_texto_web(raw, MAX_LEN_EXTRACTO)
-                return txt if len(txt) >= 120 else ""
+                    clen_raw = r.headers.get("content-length")
+                    if clen_raw and clen_raw.isdigit() and int(clen_raw) > MAX_HTML_BYTES:
+                        return ""
+                    partes, total = [], 0
+                    for parte in r.iter_bytes():
+                        total += len(parte)
+                        if total > MAX_HTML_BYTES:
+                            return ""
+                        partes.append(parte)
+                    raw_bytes = b"".join(partes)
+                    texto_html = raw_bytes.decode(r.encoding or "utf-8", errors="replace")
+                    raw = re.sub(
+                        r"(?is)<(script|style|nav|footer|header|noscript|aside)[^>]*>.*?</\\1>",
+                        " ",
+                        texto_html[:250_000],
+                    )
+                    txt = _limpiar_texto_web(raw, MAX_LEN_EXTRACTO)
+                    return txt if len(txt) >= 120 else ""
         return ""
     except Exception:
         return ""
@@ -748,64 +818,97 @@ def listar_usuarios_gh():
         return [], str(e)
 
 
+def _clave_turno(turno):
+    """Identificador estable para turnos nuevos y compatibilidad con historiales antiguos."""
+    mid = str((turno or {}).get("id") or "").strip()
+    if mid:
+        return mid
+    base = "|".join(
+        str((turno or {}).get(k) or "")
+        for k in ("fecha_iso", "fecha", "pregunta")
+    )
+    return hashlib.sha256(base.encode("utf-8")).hexdigest()
+
+
 def fusionar_chats(rem, loc, id_del=None, id_edit=None):
-    out = {k: v for k, v in (rem or {}).items() if k != id_del}
-    for k, v in (loc or {}).items():
-        if k == id_del:
+    """Fusiona chats por ID de turno para no perder mensajes de sesiones concurrentes."""
+    remoto = rem if isinstance(rem, dict) else {}
+    local = loc if isinstance(loc, dict) else {}
+    out = {k: v for k, v in remoto.items() if k != id_del and isinstance(v, dict)}
+    for cid, chat_local in local.items():
+        if cid == id_del or not isinstance(chat_local, dict):
             continue
-        if k not in out or k == id_edit:
-            out[k] = v
-        elif float(v.get("actualizado_ts", 0)) > float(out[k].get("actualizado_ts", 0)) or len(
-            v.get("mensajes", [])
-        ) >= len(out[k].get("mensajes", [])):
-            out[k] = v
+        chat_remoto = out.get(cid)
+        if not isinstance(chat_remoto, dict):
+            out[cid] = chat_local
+            continue
+
+        # Metadatos de la versión más reciente; el contenido se fusiona aparte.
+        try:
+            local_ts = float(chat_local.get("actualizado_ts") or 0)
+            remoto_ts = float(chat_remoto.get("actualizado_ts") or 0)
+        except (TypeError, ValueError):
+            local_ts, remoto_ts = 0.0, 0.0
+        elegido = dict(chat_local if (cid == id_edit or local_ts > remoto_ts) else chat_remoto)
+
+        unidos = {}
+        for origen in (chat_remoto.get("mensajes") or [], chat_local.get("mensajes") or []):
+            for turno in origen:
+                if not isinstance(turno, dict):
+                    continue
+                key = _clave_turno(turno)
+                anterior = unidos.get(key)
+                # El turno local prevalece cuando se está guardando una edición explícita.
+                if anterior is None or cid == id_edit or str(turno.get("fecha_iso") or "") >= str(anterior.get("fecha_iso") or ""):
+                    unidos[key] = dict(turno)
+
+        mensajes = list(unidos.values())
+        # ISO-8601 se ordena lexicográficamente; turnos heredados conservan orden relativo.
+        mensajes.sort(key=lambda m: str(m.get("fecha_iso") or ""))
+        elegido["mensajes"] = mensajes
+        out[cid] = elegido
     return out
 
 
-def _escribir_json_gh(fn, datos, mensaje):
+def _escribir_json_gh(fn, datos, mensaje, sha=None):
+    """Escribe usando el SHA leído por el llamador; 409 obliga a releer y fusionar."""
     url = f"https://api.github.com/repos/{REPO_HISTORIAL}/contents/{fn}"
-    for i in range(3):
-        try:
-            _, sha, err = _leer_json_gh(fn)
-            if err and sha is None:
-                return err
-            payload = {
-                "message": mensaje,
-                "content": base64.b64encode(json.dumps(datos, ensure_ascii=False, indent=2).encode()).decode(),
-            }
-            if sha:
-                payload["sha"] = sha
-            rp = httpx.put(url, headers={**_hdr_gh(), "Cache-Control": "no-cache"}, json=payload, timeout=15.0)
-            if rp.status_code in (200, 201):
-                return None
-            if rp.status_code == 409:
-                time.sleep(0.4)
-                continue
-            return f"HTTP {rp.status_code}"
-        except Exception as e:
-            if i == 2:
-                return str(e)
-            time.sleep(0.4)
-    return "Conflicto 409"
+    try:
+        payload = {
+            "message": mensaje,
+            "content": base64.b64encode(json.dumps(datos, ensure_ascii=False, indent=2).encode()).decode(),
+        }
+        if sha:
+            payload["sha"] = sha
+        rp = httpx.put(url, headers={**_hdr_gh(), "Cache-Control": "no-cache"}, json=payload, timeout=15.0)
+        if rp.status_code in (200, 201):
+            return None
+        if rp.status_code == 409:
+            return "Conflicto 409"
+        return f"HTTP {rp.status_code}"
+    except Exception as e:
+        return str(e)
 
 
 def guardar_historial_github(u, chats, id_eliminado=None, id_editado=None):
     fn = f"historial_{u}.json"
+    locales = chats or {}
+    persistibles = _chats_sin_efimeros(locales)
     for _ in range(3):
         rem, sha, err = _leer_json_gh(fn)
-        if err and sha is None:
-            return chats, err
-        merged = fusionar_chats(rem, chats, id_eliminado, id_editado)
-        err_put = _escribir_json_gh(fn, merged, f"Sync {u} ({hora_actual()})")
+        if err:
+            return locales, err
+        merged = fusionar_chats(rem, persistibles, id_eliminado, id_editado)
+        err_put = _escribir_json_gh(fn, merged, f"Sync {u} ({hora_actual()})", sha=sha)
         if not err_put:
-            return merged, None
+            return _reincorporar_efimeros(merged, locales), None
         if err_put != "Conflicto 409":
-            return chats, err_put
-    return chats, "Conflicto 409"
+            return locales, err_put
+    return locales, "Conflicto 409"
 
 
 def vaciar_historial_github(usuario):
-    """Sobrescribe historial_{usuario}.json en GitHub con una sola conversación limpia."""
+    """Reemplaza el historial con una conversación vacía mediante escritura condicional."""
     fn = f"historial_{usuario}.json"
     nuevo_id = str(uuid.uuid4())
     chats_limpios = {
@@ -816,10 +919,16 @@ def vaciar_historial_github(usuario):
             "mensajes": [],
         }
     }
-    err = _escribir_json_gh(fn, chats_limpios, f"Reset historial {usuario} ({hora_actual()})")
-    if err:
-        return None, None, err
-    return chats_limpios, nuevo_id, None
+    for _ in range(3):
+        _, sha, err = _leer_json_gh(fn)
+        if err:
+            return None, None, err
+        err_put = _escribir_json_gh(fn, chats_limpios, f"Reset historial {usuario} ({hora_actual()})", sha=sha)
+        if not err_put:
+            return chats_limpios, nuevo_id, None
+        if err_put != "Conflicto 409":
+            return None, None, err_put
+    return None, None, "Conflicto 409"
 
 
 def registrar_evento_uso(usuario, ev):
@@ -828,33 +937,29 @@ def registrar_evento_uso(usuario, ev):
             cur, sha, err_lectura = _leer_json_gh(ARCHIVO_USO)
             if err_lectura:
                 return
-            rec = cur.setdefault("usuarios", {}).setdefault(
-                usuario,
-                {
-                    "total_logins": 0,
-                    "ultimo_login": "",
-                    "ultima_actividad": "",
-                    "ultima_actividad_ts": 0,
-                    "consultas": 0,
-                    "consenso_3_3": 0,
-                    "consenso_4_4": 0,
-                    "consultas_web": 0,
-                    "fuentes_web_total": 0,
-                    "extractos_web_total": 0,
-                    "reauditorias": 0,
-                    "reintentos": 0,
-                    "chats_eliminados": 0,
-                    "votos_utiles": 0,
-                    "votos_imprecisos": 0,
-                    "tiempos_etapa1_suma": 0.0,
-                    "tiempos_web_suma": 0.0,
-                    "tiempos_naoko_suma": 0.0,
-                    "fallbacks": {"casper_groq": 0, "naoko_groq": 0},
-                    "nodos": {},
-                    "modelos": {},
-                    "por_dia": {},
-                },
-            )
+            usuarios_uso = cur.get("usuarios")
+            if not isinstance(usuarios_uso, dict):
+                usuarios_uso = {}
+                cur["usuarios"] = usuarios_uso
+            rec = usuarios_uso.setdefault(usuario, {})
+            # Migración defensiva de registros creados por versiones anteriores.
+            defaults = {
+                "total_logins": 0, "ultimo_login": "", "ultima_actividad": "",
+                "ultima_actividad_ts": 0, "consultas": 0, "consenso_3_3": 0,
+                "consenso_4_4": 0, "consultas_web": 0, "fuentes_web_total": 0,
+                "extractos_web_total": 0, "reauditorias": 0, "reintentos": 0,
+                "chats_eliminados": 0, "votos_utiles": 0, "votos_imprecisos": 0,
+                "tiempos_etapa1_suma": 0.0, "tiempos_web_suma": 0.0,
+                "tiempos_naoko_suma": 0.0,
+            }
+            for clave, valor in defaults.items():
+                rec.setdefault(clave, valor)
+            for clave, valor in (
+                ("fallbacks", {"casper_groq": 0, "naoko_groq": 0}),
+                ("nodos", {}), ("modelos", {}), ("por_dia", {}),
+            ):
+                if not isinstance(rec.get(clave), dict):
+                    rec[clave] = valor.copy()
             ts, now, t = time.time(), hora_actual(), ev.get("tipo")
             if t == "login":
                 rec["total_logins"] += 1
@@ -885,6 +990,9 @@ def registrar_evento_uso(usuario, ev):
                     fb["naoko_groq"] = int(fb.get("naoko_groq") or 0) + 1
                 rec["por_dia"][fecha_iso_actual()] = rec["por_dia"].get(fecha_iso_actual(), 0) + 1
                 errs_glob = cur.setdefault("ultimos_errores", [])
+                if not isinstance(errs_glob, list):
+                    errs_glob = []
+                    cur["ultimos_errores"] = errs_glob
                 for nom, info in (ev.get("nodos") or {}).items():
                     nd = rec["nodos"].setdefault(nom, {"ok": 0, "total": 0, "suma_tiempo": 0.0})
                     nd["total"] += 1
@@ -919,7 +1027,7 @@ def registrar_evento_uso(usuario, ev):
                 rec["chats_eliminados"] += 1
             rec["ultima_actividad"] = now
             rec["ultima_actividad_ts"] = ts
-            err_put = _escribir_json_gh(ARCHIVO_USO, cur, f"Uso {usuario}:{t}")
+            err_put = _escribir_json_gh(ARCHIVO_USO, cur, f"Uso {usuario}:{t}", sha=sha)
             if not err_put:
                 st.session_state["uso_gh_cache"] = {"ts": time.time(), "data": cur}
                 return
@@ -930,11 +1038,14 @@ def registrar_evento_uso(usuario, ev):
 
 
 def inicializar_chats_usuario(usuario):
+    locales = st.session_state.get("chats") or {}
     chats, err = cargar_historial_github(usuario)
     if err:
         st.toast(f"Sync: {err}", icon="⚠️")
     if not isinstance(chats, dict):
         chats = {}
+    elif not err:
+        chats = _reincorporar_efimeros(chats, locales)
     id_vacio = next((cid for cid, d in chats.items() if not (d.get("mensajes") or [])), None)
     if not id_vacio:
         id_vacio = str(uuid.uuid4())
@@ -1160,13 +1271,10 @@ def mostrar_panel_admin(usuarios_validos, admins):
     if "admin_cache" not in st.session_state:
         with st.spinner("Cargando métricas..."):
             uso, _, _ = _leer_json_gh(ARCHIVO_USO)
-            repo_u, _ = listar_usuarios_gh()
-            hists = {u: cargar_historial_github(u)[0] for u in repo_u}
             st.session_state.admin_cache = {
-                "users": sorted(set(usuarios_validos) | set(repo_u) | set((uso.get("usuarios") or {}))),
+                "users": sorted(set(usuarios_validos) | set((uso.get("usuarios") or {}))),
                 "uso_raw": uso or {},
                 "uso": uso.get("usuarios") or {},
-                "hists": hists,
                 "at": hora_actual(),
             }
     cache = st.session_state.admin_cache
@@ -1180,9 +1288,8 @@ def mostrar_panel_admin(usuarios_validos, admins):
 
     for u in cache["users"]:
         tel = cache["uso"].get(u) or {}
-        hs = cache["hists"].get(u) or {}
-        hc = sum(len(d.get("mensajes") or []) for d in hs.values() if isinstance(d, dict))
-        cons = max(int(tel.get("consultas") or 0), hc)
+        # El panel administrativo usa telemetría agregada; no lee el contenido de chats.
+        cons = int(tel.get("consultas") or 0)
         total_cons += int(tel.get("consultas") or 0)
         total_c3 += int(tel.get("consenso_3_3") or 0)
         total_c4 += int(tel.get("consenso_4_4") or 0)
@@ -1210,7 +1317,7 @@ def mostrar_panel_admin(usuarios_validos, admins):
             {
                 "Usuario": u,
                 "Rol": "Admin" if u in admins else "Usuario",
-                "Chats": len(hs),
+                "Chats": "—",
                 "Consultas": cons,
                 "Logins": int(tel.get("total_logins") or 0),
                 "Web": int(tel.get("consultas_web") or 0),
@@ -1342,15 +1449,20 @@ if not st.session_state.usuario_actual:
                 if fallos >= 3:
                     time.sleep(min(4.0, 0.8 * fallos))
                 if u_in in usuarios_validos and verificar_password(p_in, usuarios_validos[u_in]):
-                    st.session_state.intentos_login_fallidos = 0
-                    st.session_state.usuario_actual = u_in
-                    st.session_state.es_admin = u_in in admins
-                    st.session_state.vista_actual = "chat"
-                    _guardar_param("sesion", crear_token_sesion(u_in, usuarios_validos[u_in]))
-                    _borrar_param("vista")
-                    inicializar_chats_usuario(u_in)
-                    registrar_evento_uso(u_in, {"tipo": "login"})
-                    st.rerun()
+                    try:
+                        token_sesion = crear_token_sesion(u_in, usuarios_validos[u_in])
+                    except Exception as e:
+                        st.error(f"Configuración de sesión incompleta: {_err(e)}")
+                    else:
+                        st.session_state.intentos_login_fallidos = 0
+                        st.session_state.usuario_actual = u_in
+                        st.session_state.es_admin = u_in in admins
+                        st.session_state.vista_actual = "chat"
+                        _guardar_param("sesion", token_sesion)
+                        _borrar_param("vista")
+                        inicializar_chats_usuario(u_in)
+                        registrar_evento_uso(u_in, {"tipo": "login"})
+                        st.rerun()
                 else:
                     st.session_state.intentos_login_fallidos = fallos + 1
                     st.error("Credenciales inválidas.")
@@ -1545,11 +1657,10 @@ def _puntuar_modelo_casper(mid):
 def _cargar_modelos_balthasar(gk):
     prioridad = ["qwen/qwen3.8-27b", "openai/gpt-oss-20b"]
     try:
+        with OpenAI(api_key=gk, base_url="https://api.groq.com/openai/v1", timeout=6.0, max_retries=0) as cliente:
+            modelos = cliente.models.list().data
         disp = [
-            m.id
-            for m in OpenAI(api_key=gk, base_url="https://api.groq.com/openai/v1", timeout=6.0, max_retries=0)
-            .models.list()
-            .data
+            m.id for m in modelos
             if not any(x in m.id.lower() for x in ("whisper", "tts", "guard", "gpt-oss-120b", "playai", "orpheus", "safeguard"))
         ]
         elegidos = [p for p in prioridad if p in disp]
@@ -1665,7 +1776,6 @@ def _max_tok(modo):
 
 def _llamar_openai(key, url, mod, msgs, max_tok, t_lim, reasoning_effort=None):
     def run():
-        c = OpenAI(api_key=key, base_url=url, timeout=t_lim, max_retries=0)
         params = {
             "model": mod,
             "messages": msgs,
@@ -1674,13 +1784,14 @@ def _llamar_openai(key, url, mod, msgs, max_tok, t_lim, reasoning_effort=None):
         }
         if reasoning_effort and mod in MODELOS_NAOKO_GROQ:
             params["reasoning_effort"] = reasoning_effort
-        r = c.chat.completions.create(**params)
+        with OpenAI(api_key=key, base_url=url, timeout=t_lim, max_retries=0) as c:
+            r = c.chat.completions.create(**params)
         txt = (r.choices[0].message.content or "").strip()
         if not txt:
             raise ValueError("Respuesta vacía")
         return txt
 
-    return _ejecutar_con_timeout_real(run, t_lim)
+    return run()
 
 
 def consultar_melchior(gk, hist, q, modo):
@@ -1927,38 +2038,42 @@ def arbitrar_naoko(q, rm, rb, rc, modo, hist=None, datos_web=None, groq_key=None
 
     max_tokens_naoko = MAX_TOKENS_NAOKO_AMPLIADO if _es_modo_ampliado(modo) else MAX_TOKENS_NAOKO_DIRECTO
     errores = []
+    limite_naoko = time.monotonic() + PRESUPUESTO_NAOKO_S
     gemini_key = str(st.secrets.get("GEMINI_API_KEY", "")).strip()
 
     if gemini_key:
         try:
-            client = genai.Client(
+            with genai.Client(
                 api_key=gemini_key,
                 http_options=types.HttpOptions(timeout=TIMEOUT_NAOKO_GEMINI_MS),
-            )
-            for modelo_n in MODELOS_NAOKO:
-                try:
-                    res = client.models.generate_content(
-                        model=modelo_n,
-                        contents=prompt,
-                        config=types.GenerateContentConfig(
-                            system_instruction=sys_p,
-                            max_output_tokens=max_tokens_naoko,
-                        ),
-                    )
-                    texto = (getattr(res, "text", None) or "").strip()
-                    if not texto:
-                        raise ValueError("Gemini devolvió una respuesta vacía")
-                    return {
-                        "texto": _restaurar_ciego(texto, mapa),
-                        "modelo_naoko": modelo_n,
-                        "intentos_naoko": errores + [f"{modelo_n}: OK"],
-                        **meta_base,
-                    }
-                except Exception as e:
-                    errores.append(f"{modelo_n}: {_err(e)}")
-                    if _es_cuota_o_auth(e):
-                        break
-                    time.sleep(0.35)
+            ) as client:
+                for modelo_n in MODELOS_NAOKO:
+                    try:
+                        res = client.models.generate_content(
+                            model=modelo_n,
+                            contents=prompt,
+                            config=types.GenerateContentConfig(
+                                system_instruction=sys_p,
+                                max_output_tokens=max_tokens_naoko,
+                                thinking_config=types.ThinkingConfig(
+                                    thinking_level="MEDIUM" if _es_modo_ampliado(modo) else "LOW"
+                                ),
+                            ),
+                        )
+                        texto = (getattr(res, "text", None) or "").strip()
+                        if not texto:
+                            raise ValueError("Gemini devolvió una respuesta vacía")
+                        return {
+                            "texto": _restaurar_ciego(texto, mapa),
+                            "modelo_naoko": modelo_n,
+                            "intentos_naoko": errores + [f"{modelo_n}: OK"],
+                            **meta_base,
+                        }
+                    except Exception as e:
+                        errores.append(f"{modelo_n}: {_err(e)}")
+                        if _es_cuota_o_auth(e):
+                            break
+                        time.sleep(0.35)
         except Exception as e:
             errores.append(f"Inicialización Gemini: {_err(e)}")
     else:
@@ -1970,6 +2085,10 @@ def arbitrar_naoko(q, rm, rb, rc, modo, hist=None, datos_web=None, groq_key=None
             {"role": "user", "content": prompt},
         ]
         for modelo_g in MODELOS_NAOKO_GROQ:
+            restante = limite_naoko - time.monotonic()
+            if restante < 1.0:
+                errores.append("Presupuesto global de NAOKO agotado")
+                break
             try:
                 texto = _llamar_openai(
                     groq_key,
@@ -1977,8 +2096,8 @@ def arbitrar_naoko(q, rm, rb, rc, modo, hist=None, datos_web=None, groq_key=None
                     modelo_g,
                     mensajes_naoko,
                     max_tokens_naoko,
-                    TIMEOUT_NAOKO_GROQ_S,
-                    reasoning_effort="high",
+                    min(TIMEOUT_NAOKO_GROQ_S, restante),
+                    reasoning_effort="medium",
                 )
                 return {
                     "texto": _restaurar_ciego(texto, mapa),
@@ -2111,11 +2230,13 @@ for idx, turno in enumerate(chat_act["mensajes"]):
                     st.rerun()
             if col_w.button("Re-auditar con web forzada", key=f"w_{idx}", use_container_width=True):
                 with st.spinner("Etapa 2/2 — NAOKO re-auditando con web forzada..."):
-                    hist_re = [] if sin_contexto else chat_act["mensajes"][:idx]
-                    dw = buscar_web_independiente(turno["pregunta"], hist_re, True)
+                    hist_re_raw = [] if sin_contexto else chat_act["mensajes"][:idx]
+                    hist_re, _ = _sanitizar_historial(hist_re_raw, filtrar_pii)
+                    pregunta_re, _ = _sanitizar_pii(turno["pregunta"]) if filtrar_pii else (turno["pregunta"], 0)
+                    dw = buscar_web_independiente(pregunta_re, hist_re, True)
                     t0_n = time.time()
                     rn = arbitrar_naoko(
-                        turno["pregunta"],
+                        pregunta_re,
                         m_t,
                         b_t,
                         c_t,
@@ -2158,11 +2279,14 @@ if pregunta_raw:
     pregunta_envio, n_pii = _sanitizar_pii(pregunta_raw) if filtrar_pii else (pregunta_raw, 0)
     if n_pii > 0:
         st.toast(f"Privacidad: {n_pii} dato(s) personal(es) enmascarado(s) antes de enviar.", icon="🛡️")
-    if not chat_act["mensajes"] and not modo_efimero:
+    if not any(not m.get("efimero") for m in chat_act["mensajes"]) and not modo_efimero:
         chat_act["titulo"] = pregunta_envio[:28] + ("..." if len(pregunta_envio) > 28 else "")
         chat_act["fecha"] = hora_actual()
     gk = str(st.secrets.get("GROQ_API_KEY", "")).strip() or None
     ork = str(st.secrets.get("OPENROUTER_API_KEY", "")).strip() or None
+    if not gk:
+        st.error("Falta GROQ_API_KEY en Streamlit Secrets. MELCHIOR y el respaldo de los nodos requieren esta clave.")
+        st.stop()
     if "modelos_balthasar" not in st.session_state:
         st.session_state.modelos_balthasar = _cargar_modelos_balthasar(gk) if gk else ["openai/gpt-oss-20b"]
     if "modelos_casper" not in st.session_state:
@@ -2173,7 +2297,10 @@ if pregunta_raw:
     off = st.session_state.casper_offset
     cd_or_hasta = float(st.session_state.casper_or_cooldown_hasta or 0.0)
     cd_modelos = _limpiar_cooldowns_expirados(st.session_state.casper_or_modelos_cooldown, time.time())
-    hist_c = [] if sin_contexto else list(chat_act["mensajes"])
+    hist_raw = [] if sin_contexto else list(chat_act["mensajes"])
+    hist_c, n_pii_hist = _sanitizar_historial(hist_raw, filtrar_pii)
+    if n_pii_hist:
+        st.toast(f"Privacidad: {n_pii_hist} dato(s) personal(es) del historial enmascarado(s) para los modelos.", icon="🛡️")
 
     with st.chat_message("user", avatar="👤"):
         st.caption(hora_actual() + (" • 🔒 efímero" if modo_efimero else ""))
@@ -2295,6 +2422,7 @@ if pregunta_raw:
             box.markdown(tema_magi.render_panel_nodos(est), unsafe_allow_html=True)
 
         turno = {
+            "id": str(uuid.uuid4()),
             "fecha": hora_actual(),
             "fecha_iso": fecha_iso_actual(),
             "pregunta": pregunta_envio,
