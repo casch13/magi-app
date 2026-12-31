@@ -99,12 +99,24 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
         }}
 
         [data-testid="stExpandSidebarButton"],
-        [data-testid="stExpandSidebarButton"] > button,
         [data-testid="stSidebarCollapseButton"],
+        [data-testid="collapsedControl"] {{
+            display: inline-flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            visibility: visible !important;
+            opacity: 1 !important;
+            pointer-events: auto !important;
+            background: transparent !important;
+            border: none !important;
+            box-shadow: none !important;
+            padding: 0 !important;
+            z-index: 130 !important;
+        }}
+
+        [data-testid="stExpandSidebarButton"] > button,
         [data-testid="stSidebarCollapseButton"] > button,
-        [data-testid="collapsedControl"],
-        [data-testid="collapsedControl"] > button,
-        [data-testid="stSidebar"] [data-testid="stSidebarCollapseButton"] button {{
+        [data-testid="collapsedControl"] > button {{
             display: inline-flex !important;
             align-items: center !important;
             justify-content: center !important;
@@ -117,7 +129,6 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             border-radius: 4px !important;
             min-width: 2.25rem !important;
             min-height: 2.25rem !important;
-            z-index: 130 !important;
         }}
 
         [data-testid="collapsedControl"] {{
