@@ -151,12 +151,11 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
         }}
 
         /* Botón real (abrir >> y cerrar <<): recuadro cobre uniforme */
-        [data-testid="stExpandSidebarButton"] button,
-        [data-testid="stSidebarCollapseButton"] button,
-        [data-testid="collapsedControl"] button,
-        [data-testid="collapsedControl"] a,
-        [data-testid="stSidebarCollapsedControl"] button,
-        [data-testid="stSidebarCollapsedControl"] a {{
+        [data-testid="stExpandSidebarButton"] :is(button, a),
+        [data-testid="stSidebarCollapseButton"] :is(button, a),
+        [data-testid="collapsedControl"] :is(button, a),
+        [data-testid="stSidebarCollapsedControl"] :is(button, a),
+        [data-testid="stHeader"] [data-testid="stBaseButton-headerNoPadding"] {{
             display: inline-flex !important;
             align-items: center !important;
             justify-content: center !important;
