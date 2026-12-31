@@ -49,6 +49,39 @@ def _colapsar_sidebar_en_movil() -> None:
     )
 
 
+def _asegurar_borde_toggle_sidebar() -> None:
+    """Marca el botón de expandir el sidebar si su data-testid varía entre versiones de Streamlit."""
+    components.html(
+        """
+        <script>
+        (function() {
+            const doc = window.parent ? window.parent.document : document;
+            let tries = 0;
+            const iv = setInterval(() => {
+                tries += 1;
+                const candidates = doc.querySelectorAll(
+                    '[data-testid="stHeader"] button, [data-testid="stHeader"] a, [data-testid="collapsedControl"] button, [data-testid="stSidebarCollapsedControl"] button'
+                );
+                let marked = false;
+                candidates.forEach((el) => {
+                    const label = ((el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('title') || '')).toLowerCase();
+                    const hasSvg = !!el.querySelector('svg');
+                    if (hasSvg && (label.includes('sidebar') || label.includes('expand') || label.includes('open') || el.closest('[data-testid="collapsedControl"], [data-testid="stSidebarCollapsedControl"]'))) {
+                        el.setAttribute('data-magi-toggle', 'expand');
+                        marked = true;
+                    }
+                });
+                if (marked || tries >= 20) {
+                    clearInterval(iv);
+                }
+            }, 200);
+        })();
+        </script>
+        """,
+        height=0,
+    )
+
+
 def aplicar_tema_magi(tema: str = "oscuro") -> None:
     claro = _es_claro(tema)
 
@@ -155,7 +188,8 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
         [data-testid="stSidebarCollapseButton"] :is(button, a),
         [data-testid="collapsedControl"] :is(button, a),
         [data-testid="stSidebarCollapsedControl"] :is(button, a),
-        [data-testid="stHeader"] [data-testid="stBaseButton-headerNoPadding"] {{
+        [data-testid="stHeader"] [data-testid="stBaseButton-headerNoPadding"],
+        [data-magi-toggle="expand"] {{
             display: inline-flex !important;
             align-items: center !important;
             justify-content: center !important;
@@ -165,6 +199,8 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
             color: var(--magi-copper) !important;
             background-color: var(--magi-panel) !important;
             border: 1px solid var(--magi-border) !important;
+            outline: 1px solid var(--magi-border) !important;
+            outline-offset: -1px !important;
             border-radius: 4px !important;
             min-width: 2.25rem !important;
             min-height: 2.25rem !important;
@@ -297,6 +333,7 @@ def aplicar_tema_magi(tema: str = "oscuro") -> None:
         unsafe_allow_html=True,
     )
     _colapsar_sidebar_en_movil()
+    _asegurar_borde_toggle_sidebar()
 
 
 def render_login_banner() -> None:
