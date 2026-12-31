@@ -34,7 +34,12 @@ try:
 except Exception:
     TZ_LOCAL = None
 
-st.set_page_config(     page_title="MAGI",     page_icon="⚖️",     layout="wide",     initial_sidebar_state="expanded", )
+st.set_page_config(
+    page_title="MAGI",
+    page_icon="⚖️",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
 
 REPO_HISTORIAL = "casch13/magi-historial"
 ARCHIVO_USO = "uso_sistema.json"
@@ -1410,6 +1415,7 @@ with st.sidebar:
             "casper_or_modelos_cooldown",
             "admin_cache",
             "uso_gh_cache",
+            "_magi_mobile_sidebar_init",
         ):
             st.session_state.pop(k, None)
         st.rerun()
